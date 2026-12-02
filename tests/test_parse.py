@@ -90,8 +90,36 @@ def test_4zida_stale_link_is_collection_page(zida_rendered_html):
     assert listing.raw["page_type"] == "collection"
 
 
+def test_extract_photos_skips_ads_logos_and_small_images():
+    html = (
+        '<html><head>'
+        '<meta property="og:image" content="https://img.halooglasi.com/slike/oglasi/1.jpg">'
+        "</head><body>"
+        '<img src="https://rs.adocean.pl/ado.js">'
+        '<img src="https://img.halooglasi.com/slike/logoi/agency.png">'
+        '<img src="https://img.halooglasi.com/slike/kategorije/share.png">'
+        '<img src="https://img.halooglasi.com/slike/oglasi/2.jpg" width="800" height="600">'
+        '<img src="https://img.halooglasi.com/slike/oglasi/3.jpg" width="80" height="60">'
+        "</body></html>"
+    )
+    photos = parsers.extract_photos(parsers.soup_of(html), html)
+
+    assert photos == [
+        "https://img.halooglasi.com/slike/oglasi/1.jpg",
+        "https://img.halooglasi.com/slike/oglasi/2.jpg",
+    ]
+
+
+def test_halooglasi_photos_only_from_listing_gallery(halo_live_html):
+    url = "https://www.halooglasi.com/nekretnine/izdavanje-stanova/komforan-stan-na-petlovom-brdu-za-izdavanje/5425645912090"
+    listing = parsers.parse(halo_live_html, url, "halooglasi")
+
+    assert listing.photos
+    assert all("/slike/oglasi/" in photo for photo in listing.photos)
+    assert not any("adocean" in photo or "logoi" in photo for photo in listing.photos)
+
+
 def test_halooglasi_takes_description_from_json(halo_live_html):
-    """Описание берём из JSON: в HTML лежит шаблон «Naslov Mesto - Deo mesta…»."""
     url = "https://www.halooglasi.com/nekretnine/izdavanje-stanova/komforan-stan-na-petlovom-brdu-za-izdavanje/5425645912090"
     listing = parsers.parse(halo_live_html, url, "halooglasi")
 

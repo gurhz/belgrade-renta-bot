@@ -87,15 +87,41 @@ def extract_coords(html: str) -> tuple[float | None, float | None, str]:
     return None, None, "none"
 
 
+PHOTO_BLOCKLIST = (
+    "adocean", "doubleclick", "googletagmanager", "google-analytics",
+    "facebook", "favicon", "sprite", "banner", "placeholder",
+    "logo", "logoi", "kategorije", "share-image",
+    "/assets/", "/content/assets/", "icon", "avatar",
+)
+
+
+def _is_listing_photo(url: str, tag=None) -> bool:
+    low = url.lower()
+    if any(bad in low for bad in PHOTO_BLOCKLIST):
+        return False
+    if tag is not None:
+        for attr in ("width", "height"):
+            value = tag.get(attr)
+            if isinstance(value, str) and value.isdigit() and int(value) < 300:
+                return False
+    return True
+
+
 def extract_photos(soup: BeautifulSoup, html: str, limit: int = 12) -> list[str]:
     urls: list[str] = []
     for tag in soup.find_all("meta", attrs={"property": "og:image"}):
-        if tag.get("content"):
-            urls.append(tag["content"])
+        content = tag.get("content") or ""
+        if content and _is_listing_photo(content):
+            urls.append(content)
     for img in soup.find_all("img"):
         src = img.get("src") or img.get("data-src") or ""
-        if src.startswith("http") and re.search(r"\.(jpe?g|webp|png|avif)", src, re.I):
-            urls.append(src)
+        if not src.startswith("http"):
+            continue
+        if not re.search(r"\.(jpe?g|webp|png|avif)", src, re.I):
+            continue
+        if not _is_listing_photo(src, img):
+            continue
+        urls.append(src)
     seen, out = set(), []
     for url in urls:
         key = url.split("?")[0]
@@ -469,6 +495,14 @@ def parse_halooglasi(html: str, url: str) -> Listing:
     location = re.search(r'"lokacija_s"\s*:\s*"([^"]+)"', html)
     if location:
         listing.opstina = nz.find_opstina(location.group(1)) or listing.opstina
+
+    # в HTML лежат баннеры, логотипы и share-картинки; честная галерея — только в ImageURLs
+    images = re.search(r'"ImageURLs"\s*:\s*\[(.*?)\]', html, re.S)
+    if images:
+        paths = re.findall(r'"([^"]+\.(?:jpe?g|png|webp|avif))"', images.group(1), re.I)
+        listing.photos = [
+            "https://img.halooglasi.com/" + path.lstrip("/") for path in paths
+        ][:10]
 
     return listing
 
