@@ -28,12 +28,13 @@ def _rank(source: str, field: str) -> int:
 
 
 def _pick(listings: list[Listing], field: str) -> tuple[Any, str | None]:
-    """Значение поля по приоритету источника, иначе первое непустое."""
+    """Значение поля по приоритету источника, иначе первое непустое. False — валидное значение."""
     ordered = sorted(listings, key=lambda l: _rank(l.source, field))
     for listing in ordered:
         value = getattr(listing, field, None)
-        if value not in (None, "", [], 0):
-            return value, listing.source
+        if value is None or value == "" or value == []:
+            continue
+        return value, listing.source
     return None, None
 
 

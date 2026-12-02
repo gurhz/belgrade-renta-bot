@@ -104,6 +104,14 @@ class Store:
         row = self.conn.execute("SELECT last_seen FROM listings WHERE key = ?", (key,)).fetchone()
         return bool(row and row["last_seen"] >= int(time.time()) - hours * 3600)
 
+    def unlinked_listings(self, limit: int = 100) -> list[Listing]:
+        """Сохранённые объявления без карточки: после смены фильтра их надо пересмотреть."""
+        rows = self.conn.execute(
+            "SELECT payload FROM listings WHERE property_id IS NULL ORDER BY last_seen DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [Listing.from_dict(json.loads(r["payload"])) for r in rows]
+
     def recent_listings(self, days: int = 45) -> list[Listing]:
         cutoff = int(time.time()) - days * 86400
         rows = self.conn.execute(
@@ -123,15 +131,21 @@ class Store:
 
     # --- properties ---------------------------------------------------
 
-    def create_property(self, payload: dict, price: float | None, distance: float | None) -> int:
+    def create_property(self, payload: dict, price: float | None, distance: float | None,
+                        listing_key: str | None = None) -> int:
         now = int(time.time())
-        cur = self.conn.execute(
-            "INSERT INTO properties(payload, price_eur, distance_km, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (json.dumps(payload, ensure_ascii=False), price, distance, now, now),
-        )
-        self.conn.commit()
-        return int(cur.lastrowid)
+        with self.conn:  # карточка и привязка объявления — одной транзакцией
+            cur = self.conn.execute(
+                "INSERT INTO properties(payload, price_eur, distance_km, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (json.dumps(payload, ensure_ascii=False), price, distance, now, now),
+            )
+            property_id = int(cur.lastrowid)
+            if listing_key:
+                self.conn.execute(
+                    "UPDATE listings SET property_id = ? WHERE key = ?", (property_id, listing_key)
+                )
+        return property_id
 
     def update_property(self, property_id: int, payload: dict, price: float | None, distance: float | None) -> None:
         self.conn.execute(
@@ -152,6 +166,10 @@ class Store:
 
     def mark_sent(self, property_id: int) -> None:
         self.conn.execute("UPDATE properties SET sent = 1 WHERE id = ?", (property_id,))
+        self.conn.commit()
+
+    def mark_unsent(self, property_id: int) -> None:
+        self.conn.execute("UPDATE properties SET sent = 0 WHERE id = ?", (property_id,))
         self.conn.commit()
 
     # --- settings -----------------------------------------------------
@@ -182,10 +200,18 @@ class Store:
 
     # --- бюджет -------------------------------------------------------
 
-    def add_spend(self, model: str, tokens_in: int, tokens_out: int, cost_cny: float) -> None:
-        self.conn.execute(
+    def add_spend(self, model: str, tokens_in: int, tokens_out: int, cost_cny: float) -> int:
+        cur = self.conn.execute(
             "INSERT INTO llm_spend(ts, model, tokens_in, tokens_out, cost_cny) VALUES (?, ?, ?, ?, ?)",
             (int(time.time()), model, tokens_in, tokens_out, cost_cny),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def update_spend(self, row_id: int, tokens_in: int, tokens_out: int, cost_cny: float) -> None:
+        self.conn.execute(
+            "UPDATE llm_spend SET tokens_in = ?, tokens_out = ?, cost_cny = ? WHERE id = ?",
+            (tokens_in, tokens_out, cost_cny, row_id),
         )
         self.conn.commit()
 

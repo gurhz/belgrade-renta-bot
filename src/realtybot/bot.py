@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 
 import httpx
@@ -25,14 +26,23 @@ class Bot:
         url = API.format(token=self.token, method=method)
         with httpx.Client(timeout=40) as client:
             resp = client.post(url, json=params)
-            return resp.json()
+            resp.raise_for_status()
+            data = resp.json()
+        if not data.get("ok"):
+            raise RuntimeError(f"telegram {method}: {data.get('description', data)}")
+        return data
 
-    def send(self, text: str, chat_id: int | None = None) -> None:
+    def send(self, text: str, chat_id: int | None = None) -> bool:
         if not self.token:
             print(text)
-            return
-        self._call("sendMessage", chat_id=chat_id or self.admin, text=text,
-                   parse_mode="HTML", disable_web_page_preview=True)
+            return True
+        try:
+            self._call("sendMessage", chat_id=chat_id or self.admin, text=text,
+                       parse_mode="HTML", disable_web_page_preview=True)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("сообщение не отправлено: %s", exc)
+            return False
 
     def _allowed(self, user_id: int) -> bool:
         return not self.admin or user_id == self.admin
@@ -75,15 +85,22 @@ class Bot:
             )
         elif command == "/set_price":
             try:
-                filters.price_max = float(argument.replace(",", "."))
+                value = float(argument.replace(",", "."))
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError
+                filters.price_max = value
                 self.store.set_filters(filters)
                 self.send(f"Цена до {filters.price_max:.0f} €.", chat_id)
             except ValueError:
-                self.send("Формат: /set_price 450", chat_id)
+                self.send("Формат: /set_price 450 (положительное число)", chat_id)
         elif command == "/set_district":
-            filters.districts = [d.strip() for d in argument.split(",") if d.strip()]
+            districts = [d.strip() for d in argument.split(",") if d.strip()]
+            if not districts:
+                self.send("Формат: /set_district Врачар,Звездара. Пустой список не сбрасывает районы.", chat_id)
+                return
+            filters.districts = districts
             self.store.set_filters(filters)
-            self.send("Районы: " + (", ".join(filters.districts) or "все"), chat_id)
+            self.send("Районы: " + ", ".join(filters.districts), chat_id)
         elif command == "/report":
             from .report import format_card
             import json
@@ -94,8 +111,8 @@ class Bot:
                 return
             for prop in pending:
                 payload = json.loads(prop["payload"])
-                self.send(format_card(payload.get("fields", {}), payload.get("sources", [])), chat_id)
-                self.store.mark_sent(prop["id"])
+                if self.send(format_card(payload.get("fields", {}), payload.get("sources", [])), chat_id):
+                    self.store.mark_sent(prop["id"])
         else:
             self.send("Неизвестная команда. /start /stop /status /report", chat_id)
 

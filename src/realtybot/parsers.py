@@ -355,6 +355,13 @@ def parse_cityexpert(html: str, url: str) -> Listing:
     listing = parse_generic(html, url, "cityexpert")
     text = visible_text(soup_of(html))
 
+    street = _json_string(html, "street")
+    if street:
+        listing.street = street
+    municipality = _json_string(html, "municipality")
+    if municipality:
+        listing.opstina = nz.find_opstina(municipality) or listing.opstina
+
     for label, field in LABEL_PAIRS.items():
         m = re.search(rf"{label}\s*([0-9][0-9.,]*)\s*(€|EUR|RSD|din|meseci|mesec)?", text, re.I)
         if not m:

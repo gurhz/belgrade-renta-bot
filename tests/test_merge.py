@@ -35,3 +35,13 @@ def test_merge_single_listing():
     assert merged.fields["price_eur"] == 500
     assert merged.fields["infostan_eur"] is None
     assert merged.fields["conflicts"] == []
+
+
+def test_false_values_survive_merge():
+    """False (без мебели, без животных) — это значение, а не пустота."""
+    only = Listing(source="oglasi", source_id="1", url="u", price_eur=400,
+                   furnished=False, pets=False)
+    merged = merge([only])
+
+    assert merged.fields["furnished"] is False
+    assert merged.fields["pets"] is False

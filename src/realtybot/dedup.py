@@ -27,7 +27,10 @@ WEIGHT_PRICE = 0.18
 
 
 def trigrams(text: str) -> set[str]:
-    s = f"  {nz.norm(text)}  "
+    normalized = nz.norm(text)
+    if not normalized:
+        return set()
+    s = f"  {normalized}  "
     return {s[i : i + 3] for i in range(len(s) - 2)}
 
 
@@ -79,6 +82,13 @@ def compatible(a: Listing, b: Listing) -> bool:
     """Блокинг: дешёвый фильтр перед сравнением хешей."""
     if a.source == b.source and a.source_id == b.source_id:
         return False
+
+    # два общих фото важнее любых расхождений в цифрах: агенты двигают цену,
+    # площадь считают по-разному (брутто/нетто), комнаты округляют
+    _, photo_matched = photo_similarity(a.photo_hashes, b.photo_hashes)
+    if photo_matched >= 2:
+        return True
+
     if a.rooms is not None and b.rooms is not None and abs(a.rooms - b.rooms) > 0.51:
         return False
     if a.area_m2 and b.area_m2 and abs(a.area_m2 - b.area_m2) > 2.5:
@@ -88,6 +98,8 @@ def compatible(a: Listing, b: Listing) -> bool:
             return False
     if a.opstina and b.opstina and a.opstina != b.opstina:
         # разные општины — только если улица совпадает почти дословно
+        if not a.street or not b.street:
+            return False
         return text_similarity(a.street, b.street) >= 0.75
     return True
 
@@ -102,6 +114,7 @@ def score_pair(a: Listing, b: Listing) -> PairScore:
     price = price_similarity(a.price_eur, b.price_eur)
 
     has_photos = bool(a.photo_hashes and b.photo_hashes)
+    street_sim = text_similarity(a.street, b.street)
     if has_photos:
         score = WEIGHT_PHOTO * photo + WEIGHT_TEXT * text + WEIGHT_PRICE * price
         # два и более общих фото при хорошем покрытии — это тот же объект,
@@ -109,6 +122,11 @@ def score_pair(a: Listing, b: Listing) -> PairScore:
         coverage = matched / min(len(a.photo_hashes), len(b.photo_hashes))
         if matched >= 2 and coverage >= 0.6:
             score = max(score, 0.93)
+        elif matched == 0 and street_sim >= 0.8 and price >= 0.9:
+            # фото перезалиты, но адрес и цена совпадают
+            score = max(score, 0.86)
+        elif matched == 1 and (street_sim >= 0.6 or text >= 0.75):
+            score = max(score, 0.86)
     else:
         score = 0.6 * text + 0.4 * price
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html as _html
+import math
 
 from .geo import distance_to_center
 
@@ -17,7 +18,13 @@ def _esc(value) -> str:
 def _money(value: float | None) -> str:
     if value is None:
         return "не указано"
-    return f"{value:.0f} €" if float(value).is_integer() else f"{value:.2f} €"
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return "не указано"
+    if not math.isfinite(number):
+        return "не указано"
+    return f"{number:.0f} €" if number.is_integer() else f"{number:.2f} €"
 
 
 def format_card(fields: dict, sources: list[dict], max_description: int = 420) -> str:
@@ -33,9 +40,13 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
     distance = fields.get("distance_km")
     if distance is None:
         distance = distance_to_center(fields.get("lat"), fields.get("lon"))
-    if distance is not None:
+    try:
+        distance_value = float(distance) if distance is not None else None
+    except (TypeError, ValueError):
+        distance_value = None
+    if distance_value is not None:
         suffix = "" if fields.get("geo_precision") == "exact" else " (примерно)"
-        lines.append(f"📍 До центра: ~{distance:.1f} км{suffix}")
+        lines.append(f"📍 До центра: ~{distance_value:.1f} км{suffix}")
     else:
         lines.append("📍 До центра: —")
 
@@ -44,8 +55,13 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
         lines.append(f"🗺 {_esc(location)}")
 
     details = [rooms_label]
-    if fields.get("area_m2"):
-        details.append(f"{fields['area_m2']:.0f} м²")
+    area = fields.get("area_m2")
+    try:
+        area_value = float(area) if area is not None else None
+    except (TypeError, ValueError):
+        area_value = None
+    if area_value:
+        details.append(f"{area_value:.0f} м²")
     if fields.get("floor") is not None:
         details.append(f"{fields['floor']} эт.")
     lines.append("📐 " + " · ".join(details))
@@ -63,7 +79,7 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
     if fields.get("available_from"):
         lines.append(f"🔑 Заселение: {fields['available_from']}")
 
-    description = (fields.get("description_ru") or fields.get("description") or "").strip()
+    description = str(fields.get("description_ru") or fields.get("description") or "").strip()
     if description:
         if len(description) > max_description:
             description = description[:max_description].rsplit(" ", 1)[0] + "…"

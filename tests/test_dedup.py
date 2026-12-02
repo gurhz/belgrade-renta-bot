@@ -28,7 +28,8 @@ def test_same_listing_different_sources_is_duplicate():
 
 def test_different_flats_not_duplicate():
     a = make("oglasi", "1", photo_hashes=[0xAAAA, 0xBBBB])
-    b = make("4zida", "2", photo_hashes=[0xCCCC, 0xDDDD])
+    b = make("4zida", "2", street="Nemanjina", area_m2=62, price_eur=520,
+             photo_hashes=[0xCCCC, 0xDDDD])
     score = dedup.score_pair(a, b)
     assert score.score < dedup.DUP_THRESHOLD
 
@@ -67,3 +68,40 @@ def test_borderline_reported():
     b = make("4zida", "2", price_eur=470, photo_hashes=[0xAAAA, 0xBBBB | 0x3F])
     score = dedup.score_pair(a, b)
     assert dedup.REVIEW_THRESHOLD <= score.score
+
+
+def test_empty_texts_are_not_similar():
+    assert dedup.text_similarity("", "") == 0.0
+    assert dedup.text_similarity(None, None) == 0.0
+    assert dedup.trigrams("") == set()
+
+
+def test_same_numbers_without_street_different_districts_not_duplicate():
+    """Разные районы без улиц — разные объекты, даже если цифры совпали."""
+    a = make("oglasi", "1", opstina="Чукарица", street=None, photo_hashes=[])
+    b = make("4zida", "2", opstina="Звездара", street=None, photo_hashes=[])
+    assert not dedup.compatible(a, b)
+    assert dedup.score_pair(a, b).score < dedup.DUP_THRESHOLD
+
+
+def test_two_photos_override_price_gap():
+    """Агент поднял цену на 20 % — фото важнее блокинга по цене."""
+    a = make("oglasi", "1", price_eur=400, photo_hashes=[0xAAAA, 0xBBBB])
+    b = make("4zida", "2", price_eur=480, photo_hashes=[0xAAAA, 0xBBBB])
+    assert dedup.compatible(a, b)
+    assert dedup.score_pair(a, b).score >= dedup.DUP_THRESHOLD
+
+
+def test_one_photo_and_same_street_is_duplicate():
+    a = make("oglasi", "1", photo_hashes=[0xAAAA, 0xBBBB])
+    b = make("4zida", "2", photo_hashes=[0xAAAA, 0xCCCC])
+    score = dedup.score_pair(a, b)
+    assert score.matched_photos == 1
+    assert score.score >= dedup.DUP_THRESHOLD
+
+
+def test_reuploaded_photos_same_street_and_price_is_duplicate():
+    """Фото перезалиты, но адрес и цена совпадают — это тот же объект."""
+    a = make("oglasi", "1", photo_hashes=[0x1111, 0x2222])
+    b = make("4zida", "2", photo_hashes=[0xAAAA, 0xBBBB])
+    assert dedup.score_pair(a, b).score >= dedup.DUP_THRESHOLD

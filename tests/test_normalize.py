@@ -16,6 +16,12 @@ def test_area():
     assert nz.find_area("3 m2") is None  # мусор, а не квартира
 
 
+def test_area_requires_unit_and_ignores_distance():
+    assert nz.find_area("500 m od centra") is None
+    assert nz.find_area("1200 m2") is None
+    assert nz.find_area("45 m²") == 45.0
+
+
 def test_rooms():
     assert nz.find_rooms("Dvosoban stan") == 2.0
     assert nz.find_rooms("Garsonjera") == 0.5
@@ -66,3 +72,12 @@ def test_daily_rental_detected():
     assert not nz.is_daily_rental("Izdaje se na duži period")
     assert not nz.is_daily_rental("Useljivo na dan potpisivanja ugovora, 400 EUR")
     assert not nz.is_daily_rental("Tri spavaće sobe, dnevnog boravka i kuhinje")
+
+
+def test_pets_negative_cases():
+    assert nz.allows_pets("Dozvoljeni ljubimci: Ne") is False
+    assert nz.allows_pets("Ljubimci nisu moguci") is False
+    assert nz.allows_pets("Bez ljubimaca") is False
+    assert nz.allows_pets("Dozvoljeni ljubimci") is True
+    assert nz.allows_pets("Ljubimci su dozvoljeni") is True
+    assert nz.allows_pets("Svetlo, tiho") is None

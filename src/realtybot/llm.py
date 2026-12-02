@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 
 import httpx
 
@@ -32,6 +33,53 @@ SYSTEM_PROMPT = """Ты обрабатываешь объявления об а�
 - available_from: "odmah", дата или null
 
 Не выдумывай. Если данных нет — null."""
+
+
+def _as_float(value) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _normalize(data) -> dict:
+    """LLM может вернуть список, строки вместо чисел или "false" строкой — приводим к типам."""
+    if not isinstance(data, dict):
+        return {}
+    out: dict = {}
+
+    title = data.get("title_ru")
+    if isinstance(title, str) and title.strip():
+        out["title_ru"] = title.strip()[:200]
+
+    description = data.get("description_ru")
+    if isinstance(description, str) and description.strip():
+        out["description_ru"] = description.strip()[:1000]
+
+    for key in ("infostan_eur", "deposit_eur"):
+        value = _as_float(data.get(key))
+        if value is not None and 0 <= value <= 100000:
+            out[key] = value
+
+    months = _as_float(data.get("min_term_months"))
+    if months is not None and 0 < months <= 60:
+        out["min_term_months"] = int(months)
+
+    for key in ("furnished", "pets_allowed"):
+        value = data.get(key)
+        if isinstance(value, bool):
+            out[key] = value
+        elif isinstance(value, str) and value.strip().lower() in ("true", "yes", "da", "1"):
+            out[key] = True
+        elif isinstance(value, str) and value.strip().lower() in ("false", "no", "ne", "0"):
+            out[key] = False
+
+    available = data.get("available_from")
+    if isinstance(available, str) and available.strip():
+        out["available_from"] = available.strip()[:40]
+
+    return out
 
 
 class LLMClient:
@@ -87,24 +135,31 @@ class LLMClient:
             "max_tokens": 600,
         }
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
-        with httpx.Client(timeout=60) as client:
-            resp = client.post(
-                f"{settings.deepseek_base}/chat/completions", json=payload, headers=headers
-            )
-            resp.raise_for_status()
-            data = resp.json()
+
+        # резервируем оценку до запроса: если ответ потеряется, расход всё равно учтён
+        row_id = self.store.add_spend(settings.deepseek_model, 0, 0, estimate)
+        try:
+            with httpx.Client(timeout=60) as client:
+                resp = client.post(
+                    f"{settings.deepseek_base}/chat/completions", json=payload, headers=headers
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except Exception:
+            raise  # резерв остаётся в llm_spend, лимит не обходится
 
         usage = data.get("usage", {})
         tokens_in = int(usage.get("prompt_tokens", 0))
         tokens_out = int(usage.get("completion_tokens", 0))
-        cost = (
-            tokens_in * LLM_PRICE_IN_CNY_PER_M + tokens_out * LLM_PRICE_OUT_CNY_PER_M
-        ) / 1_000_000
-        self.store.add_spend(settings.deepseek_model, tokens_in, tokens_out, cost)
+        if tokens_in:
+            cost = (
+                tokens_in * LLM_PRICE_IN_CNY_PER_M + tokens_out * LLM_PRICE_OUT_CNY_PER_M
+            ) / 1_000_000
+            self.store.update_spend(row_id, tokens_in, tokens_out, cost)
 
         content = data["choices"][0]["message"]["content"]
         try:
-            return json.loads(content)
-        except json.JSONDecodeError:
-            log.warning("LLM вернул не JSON: %s", content[:200])
+            return _normalize(json.loads(content))
+        except (json.JSONDecodeError, KeyError):
+            log.warning("LLM вернул не JSON: %s", str(content)[:200])
             return {}

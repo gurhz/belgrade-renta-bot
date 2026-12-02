@@ -83,3 +83,38 @@ def test_filter_still_saves_listing(tmp_path):
     assert status == "skipped"
     assert store.conn.execute("SELECT COUNT(*) c FROM listings").fetchone()["c"] == 1
     assert store.conn.execute("SELECT COUNT(*) c FROM properties").fetchone()["c"] == 0
+
+
+class FakeGeocoder:
+    def __init__(self):
+        self.calls = 0
+
+    def geocode(self, query: str):
+        self.calls += 1
+        return (44.8, 20.46)
+
+
+def test_no_address_is_not_geocoded():
+    """Без улицы и општины геокодер вернёт центр Белграда — это ложные «0 км»."""
+    from realtybot.pipeline import ensure_coords
+
+    geocoder = FakeGeocoder()
+    fields = ensure_coords({"lat": None, "lon": None}, geocoder)
+
+    assert geocoder.calls == 0
+    assert fields.get("lat") is None
+
+
+def test_price_change_refreshes_property(tmp_path):
+    store = make_store(tmp_path)
+    pool: list[Listing] = []
+    _, pid = process_listing(oglasi_listing(), store, pool, store.get_filters(), geocoder=None)
+    store.mark_sent(pid)
+
+    changed = oglasi_listing()
+    changed.price_eur = 350
+    process_listing(changed, store, pool, store.get_filters(), geocoder=None)
+
+    payload = json.loads(store.property(pid)["payload"])
+    assert payload["fields"]["price_eur"] == 350
+    assert store.property(pid)["sent"] == 0  # карточка снова в очереди на отправку

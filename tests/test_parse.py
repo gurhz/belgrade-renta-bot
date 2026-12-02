@@ -75,6 +75,7 @@ def test_cityexpert_http_without_browser(cityexpert_live_html):
     assert listing.area_m2 == 76.0
     assert listing.rooms == 2.0
     assert listing.opstina == "Стари Град"
+    assert listing.street == "Dobračina"
     assert abs(listing.lat - 44.81751) < 0.0001
     assert abs(listing.lon - 20.45992) < 0.0001
     assert listing.infostan_eur == round(15000 / 117, 2)

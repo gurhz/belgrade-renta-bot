@@ -34,3 +34,13 @@ def test_card_with_distance_and_precision():
 def test_digest_escapes_titles():
     text = format_digest([{"fields": {"price_eur": 400, "title": "A & B", "rooms": 2}}])
     assert "A &amp; B" in text
+
+
+def test_card_survives_string_numbers():
+    """LLM может вернуть числа строками — карточка не должна падать."""
+    card = format_card(
+        {"price_eur": "400", "area_m2": "45", "distance_km": "6.5", "title": "x"}, []
+    )
+    assert "400 €" in card
+    assert "45 м²" in card
+    assert "6.5 км" in card

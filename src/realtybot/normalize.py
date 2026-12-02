@@ -65,7 +65,7 @@ def find_price(text: str) -> tuple[float | None, str]:
     return None, ""
 
 
-_AREA_RE = re.compile(r"(\d{2,3}(?:[.,]\d{1,2})?)\s*m(?:2|²|\^2)?\b", re.IGNORECASE)
+_AREA_RE = re.compile(r"(?<!\d)(\d{2,3}(?:[.,]\d{1,2})?)\s*m(?:2|²|\^2)(?!\d)", re.IGNORECASE)
 
 
 def find_area(text: str) -> float | None:
@@ -279,11 +279,15 @@ def looks_furnished(text: str) -> bool | None:
 
 def allows_pets(text: str) -> bool | None:
     n = norm(text)
-    if "ne dozvoljava" in n and "ljubimc" in n:
+    if not n:
+        return None
+    if re.search(r"ljubim\w*[^.]{0,30}\b(ne|nisu|nije|zabranjen)", n):
         return False
-    if "dozvoljeni ljubimci" in n and "ne" not in n.split("dozvoljeni ljubimci")[0][-40:]:
+    if re.search(r"\b(ne|nisu|nije|bez)\b[^.]{0,20}ljubim", n):
+        return False
+    if re.search(r"dozvoljen\w*\s*(su\s*)?ljubim", n):
         return True
-    if "ljubimci" in n and ("dozvoljen" in n or "moguc" in n):
+    if re.search(r"ljubim\w*\s*(su\s*)?(dozvoljen|moguc)", n):
         return True
     return None
 

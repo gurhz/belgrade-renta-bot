@@ -1,6 +1,7 @@
 """Пайплайн: фильтры -> парсинг -> дедуп -> склейка -> отчёт."""
 from __future__ import annotations
 
+import json
 import logging
 import random
 import time
@@ -75,6 +76,9 @@ def ensure_coords(fields: dict, geocoder: geo.Geocoder | None) -> dict:
     """Нет координат — геокодим по улице/району. Точность помечаем, чтобы не врать в отчёте."""
     if fields.get("lat") is not None or geocoder is None:
         return fields
+    if not fields.get("street") and not fields.get("opstina"):
+        # без адреса геокодер вернёт центр Белграда и «0 км до центра» — это ложь
+        return fields
     parts = [fields.get("street"), fields.get("opstina"), "Beograd", "Srbija"]
     query = ", ".join(str(p) for p in parts if p)
     coords = geocoder.geocode(query)
@@ -82,6 +86,37 @@ def ensure_coords(fields: dict, geocoder: geo.Geocoder | None) -> dict:
         fields["lat"], fields["lon"] = coords
         fields["geo_precision"] = "street" if fields.get("street") else "district"
     return fields
+
+
+def _preserve_llm_fields(fields: dict, old: dict) -> dict:
+    """Поля, которые собрал LLM, в Listing не лежат — при пересборке карточки их нельзя терять."""
+    for key in ("title_ru", "description_ru"):
+        if not fields.get(key) and old.get(key):
+            fields[key] = old[key]
+    return fields
+
+
+def _old_fields(store: Store, property_id: int) -> dict:
+    record = store.property(property_id)
+    return json.loads(record["payload"]).get("fields", {}) if record else {}
+
+
+def refresh_property(property_id: int, store: Store, geocoder: geo.Geocoder | None) -> None:
+    """Пересобирает карточку из всех её объявлений: цена и фото могли измениться."""
+    siblings = store.property_listings(property_id)
+    if not siblings:
+        return
+    old = _old_fields(store, property_id)
+    merged = merge(siblings)
+    fields = ensure_coords(merged.fields, geocoder)
+    fields["distance_km"] = geo.distance_to_center(fields.get("lat"), fields.get("lon"))
+    fields = _preserve_llm_fields(fields, old)
+    store.update_property(property_id, merged.to_dict() | {"fields": fields},
+                          fields.get("price_eur"), fields.get("distance_km"))
+    if old.get("price_eur") != fields.get("price_eur"):
+        store.mark_unsent(property_id)
+        log.info("цена изменилась: %s -> %s, карточка снова в очереди",
+                 old.get("price_eur"), fields.get("price_eur"))
 
 
 def process_listing(
@@ -98,6 +133,9 @@ def process_listing(
     is_new_row = store.upsert_listing(listing)
 
     if already_linked:
+        # видели раньше: объявление могло измениться (цена, фото, статус)
+        if not is_new_row:
+            refresh_property(already_linked, store, geocoder)
         return "skipped", already_linked
 
     if not filters.matches(listing.price_eur, listing.area_m2, listing.rooms, listing.opstina):
@@ -115,11 +153,13 @@ def process_listing(
     if match:
         pid = store.listing_property(match.key)
         if pid:
+            old = _old_fields(store, pid)
             siblings = store.property_listings(pid)
             merged = merge(siblings + [listing])
             fields = ensure_coords(merged.fields, geocoder)
             distance = geo.distance_to_center(fields.get("lat"), fields.get("lon"))
             fields["distance_km"] = distance
+            fields = _preserve_llm_fields(fields, old)
             if llm:
                 fields = enrich_with_llm(fields, llm)
             store.update_property(pid, merged.to_dict() | {"fields": fields}, fields.get("price_eur"), distance)
@@ -134,9 +174,11 @@ def process_listing(
     if llm:
         fields = enrich_with_llm(fields, llm)
     pid = store.create_property(
-        merged.to_dict() | {"fields": fields}, fields.get("price_eur"), fields.get("distance_km")
+        merged.to_dict() | {"fields": fields},
+        fields.get("price_eur"),
+        fields.get("distance_km"),
+        listing_key=listing.key,  # карточка и привязка — одной транзакцией
     )
-    store.link_listing(listing.key, pid)
     pool.append(listing)
     if borderline:
         log.info("спорных пар: %s (лучшая %.2f)", len(borderline), borderline[0][1].score)
@@ -164,6 +206,18 @@ def run_cycle(
     geocoder = geo.Geocoder(store.conn)
     pool = store.recent_listings(days=45)
     new_properties: list[dict] = []
+
+    # после /set_price уже сохранённые объявления должны попасть в отчёт без ожидания суток
+    for listing in store.unlinked_listings(limit=100):
+        if not listing.price_eur:
+            continue
+        if filters.matches(listing.price_eur, listing.area_m2, listing.rooms, listing.opstina):
+            status, pid = process_listing(listing, store, pool, filters, llm, geocoder)
+            if status == "new" and pid:
+                record = store.property(pid)
+                if record:
+                    new_properties.append(json.loads(record["payload"]))
+                stats.new_properties += 1
 
     selected = sources or [name for name, spec in parsers.SITES.items() if spec.enabled]
 
@@ -216,8 +270,6 @@ def run_cycle(
                     stats.new_properties += 1
                     record = store.property(pid) if pid else None
                     if record:
-                        import json
-
                         new_properties.append(json.loads(record["payload"]))
                 elif status == "borderline":
                     stats.borderline += 1
