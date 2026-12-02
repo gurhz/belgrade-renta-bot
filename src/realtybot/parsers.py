@@ -161,14 +161,63 @@ def _source_id(url: str) -> str:
     return digits[-1] if digits else tail
 
 
+def _ld_nodes(blocks: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for block in blocks:
+        if isinstance(block.get("@graph"), list):
+            out.extend(x for x in block["@graph"] if isinstance(x, dict))
+        else:
+            out.append(block)
+    return out
+
+
+PRODUCT_TYPES = {"Product", "RealEstateListing", "Apartment", "House", "Residence", "Offer"}
+COLLECTION_TYPES = {"CollectionPage", "SearchResultsPage", "ItemList"}
+
+
+def _ld_price(product: dict) -> float | None:
+    offers = product.get("offers") or {}
+    if isinstance(offers, list):
+        offers = offers[0] if offers else {}
+    if not isinstance(offers, dict):
+        return None
+    value = offers.get("price") or offers.get("lowPrice")
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _ld_photos(product: dict) -> list[str]:
+    image = product.get("image")
+    if isinstance(image, str):
+        return [image]
+    if isinstance(image, list):
+        return [x for x in image if isinstance(x, str)]
+    return []
+
+
 def parse_generic(html: str, url: str, source: str) -> Listing:
     soup = soup_of(html)
+    blocks = jsonld_blocks(soup)
+    nodes = _ld_nodes(blocks)
+    product = next((n for n in nodes if n.get("@type") in PRODUCT_TYPES), None)
+    page_type = "listing"
+    if product is None and any(n.get("@type") in COLLECTION_TYPES for n in nodes):
+        page_type = "collection"
+
     text = visible_text(soup)
 
-    title = meta_content(soup, "og:title") or (
-        soup.h1.get_text(" ", strip=True) if soup.h1 else ""
+    title = (
+        (product or {}).get("name")
+        or meta_content(soup, "og:title")
+        or (soup.h1.get_text(" ", strip=True) if soup.h1 else "")
     )
-    description = meta_content(soup, "og:description") or meta_content(soup, "description")
+    description = (
+        (product or {}).get("description")
+        or meta_content(soup, "og:description")
+        or meta_content(soup, "description")
+    )
     body = soup.find("article") or soup.find("main") or soup
     body_text = visible_text(body)
     if len(body_text) > len(description):
@@ -176,15 +225,27 @@ def parse_generic(html: str, url: str, source: str) -> Listing:
 
     search_blob = "\n".join([title, description, text[:20000]])
 
-    price, _ = nz.find_price(title) or (None, "")
+    price = _ld_price(product) if product else None
     if price is None:
         price, _ = nz.find_price(search_blob)
 
     lat, lon, precision = extract_coords(html)
+    geo = (product or {}).get("geo") or {}
+    if isinstance(geo, dict) and geo.get("latitude") and geo.get("longitude"):
+        try:
+            lat, lon, precision = float(geo["latitude"]), float(geo["longitude"]), "exact"
+        except (TypeError, ValueError):
+            pass
+
     costs = nz.extract_costs(search_blob)
 
     street = nz.find_street(title)
     opstina = nz.find_opstina(" ".join([title, description, text[:6000]]))
+
+    photos = _ld_photos(product) if product else []
+    for url_photo in extract_photos(soup, html):
+        if url_photo not in photos:
+            photos.append(url_photo)
 
     return Listing(
         source=source,
@@ -201,12 +262,13 @@ def parse_generic(html: str, url: str, source: str) -> Listing:
         lon=lon,
         geo_precision=precision,
         description=description.strip()[:4000],
-        photos=extract_photos(soup, html),
+        photos=photos[:12],
         infostan_eur=costs["infostan_eur"],
         deposit_eur=costs["deposit_eur"],
         min_term_months=costs["min_term_months"],
         furnished=nz.looks_furnished(search_blob),
         pets=nz.allows_pets(search_blob),
+        raw={"page_type": page_type},
     )
 
 

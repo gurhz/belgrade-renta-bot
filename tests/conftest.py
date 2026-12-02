@@ -17,3 +17,13 @@ def oglasi_html() -> str:
 @pytest.fixture
 def cityexpert_html() -> str:
     return (FIXTURES / "cityexpert_45837.html").read_text(encoding="utf-8", errors="ignore")
+
+
+@pytest.fixture
+def halo_rendered_html() -> str:
+    return (FIXTURES / "halo_rendered.html").read_text(encoding="utf-8", errors="ignore")
+
+
+@pytest.fixture
+def zida_rendered_html() -> str:
+    return (FIXTURES / "zida_rendered.html").read_text(encoding="utf-8", errors="ignore")

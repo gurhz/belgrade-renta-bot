@@ -42,3 +42,21 @@ def test_js_shell_gives_no_data(cityexpert_html):
 def test_source_id_from_url():
     assert parsers._source_id("https://www.oglasi.rs/oglas/03-4014974/x") == "4014974"
     assert parsers._source_id("https://www.4zida.rs/izdavanje-stanova/a/b/6b022a6ec0ffd563ed09617f") == "6b022a6ec0ffd563ed09617f"
+
+
+def test_halooglasi_takes_price_from_jsonld(halo_rendered_html):
+    url = "https://www.halooglasi.com/nekretnine/izdavanje-stanova/novi-beograd---ledine-68975/5425648021359"
+    listing = parsers.parse(halo_rendered_html, url, "halooglasi")
+
+    assert listing.price_eur == 500.0
+    assert listing.raw["page_type"] == "listing"
+    assert "Ledine" in listing.title
+    assert listing.opstina == "Нови Београд"
+
+
+def test_4zida_stale_link_is_collection_page(zida_rendered_html):
+    """Ссылка на снятое объявление отдаёт список — это не карточка, её нельзя публиковать."""
+    url = "https://www.4zida.rs/izdavanje-stanova/lekino-brdo-vozdovac-opstina-beograd/dvosoban-stan/6b022a6ec0ffd563ed09617f"
+    listing = parsers.parse(zida_rendered_html, url, "4zida")
+
+    assert listing.raw["page_type"] == "collection"

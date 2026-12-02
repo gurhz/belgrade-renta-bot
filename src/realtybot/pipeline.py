@@ -153,6 +153,10 @@ def run_cycle(
     dry_run: bool = False,
 ) -> tuple[CycleStats, list[dict]]:
     stats = CycleStats()
+    if store.get_flag("parsing", "on") == "off":
+        log.info("парсинг выключен командой /stop")
+        return stats, []
+
     filters = store.get_filters()
     llm = LLMClient(store) if use_llm else None
     fetcher = Fetcher()
@@ -183,6 +187,9 @@ def run_cycle(
                 html = fetcher.get(url, force_browser=use_browser or spec.browser)
                 listing = parsers.parse(html, url, name)
                 stats.fetched += 1
+                if listing.raw.get("page_type") == "collection":
+                    log.info("%s: по ссылке страница-список, объявление снято: %s", name, url)
+                    continue
                 if not listing.price_eur:
                     log.debug("%s: нет цены, пропуск %s", name, url)
                     continue
