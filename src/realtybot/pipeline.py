@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import random
 import time
 from dataclasses import dataclass
 
 from . import dedup, geo, parsers
+from .config import DATA_DIR
 from .fetch import FetchError, Fetcher, fetch_image
 from .llm import BudgetExceeded, LLMClient
 from .merge import merge
@@ -17,6 +19,39 @@ from .report import format_card
 from .storage import Store
 
 log = logging.getLogger(__name__)
+
+LOCK_FILE = DATA_DIR / "cycle.lock"
+LOCK_TTL_MINUTES = 30
+
+
+def cycle_running(max_age_minutes: int = LOCK_TTL_MINUTES) -> bool:
+    """Идёт ли цикл прямо сейчас. Свежий замок = идёт, старый = процесс умер."""
+    try:
+        age = time.time() - LOCK_FILE.stat().st_mtime
+    except FileNotFoundError:
+        return False
+    return age < max_age_minutes * 60
+
+
+def acquire_lock() -> bool:
+    if cycle_running():
+        return False
+    try:
+        LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LOCK_FILE.write_text(f"pid={os.getpid()} ts={int(time.time())}", encoding="utf-8")
+        return True
+    except OSError as exc:
+        log.warning("не удалось создать замок: %s", exc)
+        return False
+
+
+def release_lock() -> None:
+    try:
+        LOCK_FILE.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log.warning("не удалось снять замок: %s", exc)
 
 
 @dataclass
@@ -202,6 +237,35 @@ def publish(store: Store, property_id: int | None, poster) -> bool:
 
 
 def run_cycle(
+    store: Store,
+    sources: list[str] | None = None,
+    limit_per_site: int = 10,
+    use_browser: bool = False,
+    use_llm: bool = False,
+    use_photos: bool = False,
+    dry_run: bool = False,
+    poster=None,
+) -> tuple[CycleStats, list[dict]]:
+    """Внешняя обёртка: не даёт двум циклам (таймер и /run) работать одновременно."""
+    if not acquire_lock():
+        log.warning("цикл уже выполняется, пропуск")
+        return CycleStats(), []
+    try:
+        return _run_cycle(
+            store,
+            sources=sources,
+            limit_per_site=limit_per_site,
+            use_browser=use_browser,
+            use_llm=use_llm,
+            use_photos=use_photos,
+            dry_run=dry_run,
+            poster=poster,
+        )
+    finally:
+        release_lock()
+
+
+def _run_cycle(
     store: Store,
     sources: list[str] | None = None,
     limit_per_site: int = 10,

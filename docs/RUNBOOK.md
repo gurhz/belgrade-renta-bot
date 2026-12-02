@@ -131,7 +131,7 @@ python -m pytest -q
 Ожидается:
 
 - `БД готова: /opt/realtybot/data/realty.sqlite3`
-- `64 passed` — тесты офлайн, без сети и LLM.
+- `70 passed` — тесты офлайн, без сети и LLM.
 
 ### 2.2. Локальный парсинг
 
@@ -253,6 +253,8 @@ python cli.py cycle --sources oglasi --limit 1 --no-post
 ```
 
 Или из бота: `/post_off` и `/post_on`.
+
+Внеплановый прогон из бота: `/run` (все площадки, до 10 карточек с каждой) или `/run 20`. Парсинг идёт отдельным процессом, бот отвечает сразу и присылает итог по завершении. Если таймер уже запустил цикл, `/run` вернёт «цикл уже идёт» — это защита через `data/cycle.lock` с TTL 30 минут.
 
 ## 3. systemd
 
@@ -750,7 +752,7 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] `timedatectl` — `Europe/Belgrade`.
 - [ ] `.env` существует, права `600`, `TELEGRAM_ADMIN_ID` не `0`.
 - [ ] `python cli.py init` создаёт `/opt/realtybot/data/realty.sqlite3`.
-- [ ] `python -m pytest -q` — `64 passed`.
+- [ ] `python -m pytest -q` — `70 passed`.
 - [ ] `parse` на `fixtures/oglasi_4014974.html` даёт цену 400, площадь 45, комнаты 2, Чукарицу.
 - [ ] `dedup-demo` — лучший дубль `4zida`, оценка около 0.974, спорных 0.
 - [ ] `cycle --sources oglasi --limit 5` — `errors: 0`, есть `fetched`/`parsed`.

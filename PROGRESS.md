@@ -2,7 +2,7 @@
 
 ## Статус на 2026-12-02
 
-MVP собран и работает на живых данных. Офлайн-тесты: **64 passed**.
+MVP собран и работает на живых данных. Офлайн-тесты: **70 passed**.
 
 ## Что сделано
 
@@ -19,7 +19,7 @@ MVP собран и работает на живых данных. Офлайн-
 6. **Гео**: haversine, Nominatim с кэшем в SQLite, OSRM.
 7. **LLM**: DeepSeek, JSON, лимит 1 CNY, учёт в `llm_spend`. Проверено: 0,002 CNY за карточку.
 8. **Отчёт**: карточка на русском, расстояние, ссылки-источники.
-9. **Бот**: long polling, `/start /stop /status /set_price /set_district /set_rooms /set_area /post_on /post_off /report`.
+9. **Бот**: long polling, `/start /stop /status /set_price /set_district /set_rooms /set_area /post_on /post_off /run /report`. `/run` запускает цикл отдельным процессом и присылает итог; `cycle.lock` не даёт двум циклам пересечься.
 10. **Тесты**: 64, офлайн, включая сквозной сценарий «два источника → одна карточка».
 11. **Публикация в канал**: `notify.py`, альбом до 10 фото, подпись ≤1024, fallback на загрузку JPEG и на текст, `sent` только после успеха, `--no-post`, `post-check`. Проверено на живом канале: `sendMediaGroup` 200, альбомы на 10 и 2 фото.
 

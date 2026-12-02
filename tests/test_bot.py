@@ -58,3 +58,33 @@ def test_empty_and_unknown_commands_do_not_crash(tmp_path, capsys):
     bot.handle({"message": {"chat": {"id": 1}, "from": {"id": 123}}})
     bot.handle(update("/чтото"))
     assert "Неизвестная" in capsys.readouterr().out
+
+
+def test_run_rejects_when_cycle_is_running(tmp_path, monkeypatch, capsys):
+    import realtybot.bot as bot_module
+
+    bot = make_bot(tmp_path)
+    monkeypatch.setattr(bot_module, "cycle_running", lambda: True)
+
+    bot.handle(update("/run"))
+
+    assert "уже идёт" in capsys.readouterr().out
+
+
+def test_extract_stats_from_cli_output():
+    from realtybot.bot import Bot
+
+    output = 'INFO pipeline: ok\n{\n  "new_properties": 2,\n  "posted": 2\n}\nновых объектов: 2\n'
+    stats = Bot._extract_stats(output)
+
+    assert stats["new_properties"] == 2
+    assert stats["posted"] == 2
+
+
+def test_extract_stats_handles_garbage():
+    from realtybot.bot import Bot
+
+    assert Bot._extract_stats("") is None
+    assert Bot._extract_stats("без json") is None
+
+

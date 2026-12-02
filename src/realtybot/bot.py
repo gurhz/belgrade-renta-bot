@@ -1,14 +1,21 @@
 """Минимальный Telegram-бот на httpx: long polling, без фреймворков."""
 from __future__ import annotations
 
+import html
+import json
 import logging
 import math
+import os
+import subprocess
+import sys
+import threading
 import time
 
 import httpx
 
-from .config import settings
+from .config import ROOT, settings
 from .notify import ChannelPoster
+from .pipeline import cycle_running
 from .storage import Store
 
 log = logging.getLogger(__name__)
@@ -48,6 +55,44 @@ class Bot:
 
     def _allowed(self, user_id: int) -> bool:
         return not self.admin or user_id == self.admin
+
+    def _run_cycle_job(self, limit: int, chat_id: int) -> None:
+        """Цикл запускаем отдельным процессом: sqlite-соединение не потокобезопасно."""
+        command = [sys.executable, str(ROOT / "cli.py"), "cycle", "--limit", str(limit)]
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+        try:
+            proc = subprocess.run(
+                command, cwd=str(ROOT), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=1800, env=env,
+            )
+        except subprocess.TimeoutExpired:
+            self.send("Парсинг не уложился в 30 минут — смотри лог.", chat_id)
+            return
+
+        stats = self._extract_stats(proc.stdout)
+        if stats:
+            self.send(
+                "Парсинг готов.\n"
+                f"Новых: {stats.get('new_properties', 0)} · "
+                f"опубликовано: {stats.get('posted', 0)} · "
+                f"дублей: {stats.get('merged_into_existing', 0)} · "
+                f"ошибок: {stats.get('errors', 0)}",
+                chat_id,
+            )
+            return
+
+        tail = (proc.stdout or proc.stderr or "").strip()[-600:]
+        self.send(f"Парсинг завершился без статистики:\n<pre>{html.escape(tail)}</pre>", chat_id)
+
+    @staticmethod
+    def _extract_stats(output: str) -> dict | None:
+        start = output.find("{")
+        if start == -1:
+            return None
+        try:
+            return json.loads(output[start : output.rfind("}") + 1])
+        except (json.JSONDecodeError, ValueError):
+            return None
 
     def handle(self, update: dict) -> None:
         message = update.get("message") or {}
@@ -90,6 +135,7 @@ class Bot:
             rooms = ", ".join(str(r) for r in filters.rooms) or "любые"
             self.send(
                 f"Парсинг: {state}\nПостинг в канал: {posting}\n"
+                f"Цикл: {'идёт' if cycle_running() else 'нет'}\n"
                 f"Канал: {settings.telegram_channel or 'не задан'}\n"
                 f"Цена до: {filters.price_max:.0f} €\n"
                 f"Районы: {', '.join(filters.districts) or 'все'}\n"
@@ -103,6 +149,21 @@ class Bot:
         elif command == "/post_off":
             self.store.set_flag("posting", "off")
             self.send("Постинг в канал выключен.", chat_id)
+        elif command in ("/run", "/parse", "/now"):
+            if cycle_running():
+                self.send("Цикл уже идёт — дождись окончания.", chat_id)
+                return
+            limit = 10
+            if argument.strip().isdigit():
+                limit = max(1, min(50, int(argument)))
+            self.send(
+                f"Запускаю внеплановый парсинг (до {limit} карточек с площадки). "
+                "Пришлю итог.",
+                chat_id,
+            )
+            threading.Thread(
+                target=self._run_cycle_job, args=(limit, chat_id), daemon=True
+            ).start()
         elif command == "/set_rooms":
             try:
                 values = [float(x.replace(",", ".")) for x in argument.split(",") if x.strip()]

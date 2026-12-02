@@ -110,7 +110,7 @@ python cli.py budget
 python cli.py llm-check                              # один платный вызов, ~0.002 CNY
 python cli.py dedup-demo                             # синтетическая проверка дедупа
 python cli.py serve                                  # бот, нужен токен
-python -m pytest -q                                  # 64 теста, офлайн
+python -m pytest -q                                  # 70 тестов, офлайн
 ```
 
 `MOCK_LLM=1` в `.env` — пайплайн не ходит в сеть за переводом. Для реального перевода поставить `0`.
@@ -132,7 +132,7 @@ python -m pytest -q                                  # 64 теста, офлай
 | 4. Склейка | провенанс, конфликты, приоритеты | **готово** |
 | 5. LLM | DeepSeek, JSON, бюджет 1 CNY | **готово, проверено** |
 | 6. Отчёт | карточка на русском, расстояние, ссылки | **готово** |
-| 7. Бот | long polling, /start /stop /status /set_price /set_district /set_rooms /set_area /post_on /post_off /report | **готово, нужен запуск** |
+| 7. Бот | long polling, /start /stop /status /set_price /set_district /set_rooms /set_area /post_on /post_off /run /report | **готово, запущен** |
 | 8. Публикация в канал | альбом до 10 фото, подпись ≤1024, fallback загрузкой и текстом, `sent` только после успеха | **готово, проверено на живом канале** |
 | 8. Прод | VPS, cron 30 мин, прокси, мониторинг | **не начато** |
 
