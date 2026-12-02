@@ -1,0 +1,85 @@
+"""Формат карточки. Шаблон согласуется с заказчиком — пока фиксируем рабочий вариант."""
+from __future__ import annotations
+
+from .geo import distance_to_center
+
+ROOMS_LABEL = {0.5: "Гарсоньера", 1.0: "1-комн.", 1.5: "1,5-комн.", 2.0: "2-комн.",
+               2.5: "2,5-комн.", 3.0: "3-комн.", 3.5: "3,5-комн.", 4.0: "4-комн.", 5.0: "5-комн."}
+
+
+def _money(value: float | None) -> str:
+    if value is None:
+        return "не указано"
+    return f"{value:.0f} €" if float(value).is_integer() else f"{value:.2f} €"
+
+
+def format_card(fields: dict, sources: list[dict], max_description: int = 420) -> str:
+    rooms = fields.get("rooms")
+    rooms_label = ROOMS_LABEL.get(rooms, "комнатность не указана" if rooms is None else f"{rooms} комн.")
+
+    lines = [
+        f"🏠 <b>{fields.get('title') or 'Квартира в Белграде'}</b>",
+        "",
+        f"💶 <b>{_money(fields.get('price_eur'))}/мес</b>",
+    ]
+
+    distance = fields.get("distance_km")
+    if distance is None:
+        distance = distance_to_center(fields.get("lat"), fields.get("lon"))
+    if distance is not None:
+        suffix = "" if fields.get("geo_precision") == "exact" else " (примерно)"
+        lines.append(f"📍 До центра: ~{distance:.1f} км{suffix}")
+
+    location = " · ".join(x for x in [fields.get("opstina"), fields.get("street")] if x)
+    if location:
+        lines.append(f"🗺 {location}")
+
+    details = [rooms_label]
+    if fields.get("area_m2"):
+        details.append(f"{fields['area_m2']:.0f} м²")
+    if fields.get("floor") is not None:
+        details.append(f"{fields['floor']} эт.")
+    lines.append("📐 " + " · ".join(details))
+
+    lines.append(f"🧾 Коммуналка: {_money(fields.get('infostan_eur'))}")
+
+    if fields.get("deposit_eur"):
+        lines.append(f"🔐 Депозит: {_money(fields['deposit_eur'])}")
+    if fields.get("min_term_months"):
+        lines.append(f"📅 Срок: от {fields['min_term_months']} мес.")
+    if fields.get("furnished") is not None:
+        lines.append("🛋 " + ("С мебелью" if fields["furnished"] else "Без мебели"))
+    if fields.get("pets"):
+        lines.append("🐾 Можно с животными")
+    if fields.get("available_from"):
+        lines.append(f"🔑 Заселение: {fields['available_from']}")
+
+    description = (fields.get("description_ru") or fields.get("description") or "").strip()
+    if description:
+        if len(description) > max_description:
+            description = description[:max_description].rsplit(" ", 1)[0] + "…"
+        lines += ["", description]
+
+    if fields.get("conflicts"):
+        lines += ["", "⚠️ " + "; ".join(fields["conflicts"])]
+
+    if sources:
+        lines.append("")
+        for src in sources[:4]:
+            lines.append(f"🔗 {src['source']}: {src['url']}")
+
+    return "\n".join(lines)
+
+
+def format_digest(properties: list[dict], header: str = "Свежие варианты") -> str:
+    if not properties:
+        return "Новых подходящих объявлений нет."
+    chunks = [f"<b>{header}</b> — {len(properties)} шт.", ""]
+    for prop in properties:
+        fields = prop.get("fields", prop)
+        price = fields.get("price_eur")
+        rooms = ROOMS_LABEL.get(fields.get("rooms"), "?")
+        distance = fields.get("distance_km")
+        dist = f" · ~{distance} км" if distance else ""
+        chunks.append(f"• {price:.0f} € · {rooms} · {distance or '?'} км{dist} — {fields.get('title', '')[:60]}")
+    return "\n".join(chunks)

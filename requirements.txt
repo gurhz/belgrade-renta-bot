@@ -1,0 +1,9 @@
+httpx>=0.27
+beautifulsoup4>=4.12
+lxml>=5.0
+pillow>=10.0
+python-dotenv>=1.0
+curl_cffi>=0.7
+pytest>=8.0
+# опционально: браузерный режим для JS-сайтов
+# playwright>=1.45  +  python -m playwright install chromium

@@ -1,0 +1,216 @@
+"""Пайплайн: фильтры -> парсинг -> дедуп -> склейка -> отчёт."""
+from __future__ import annotations
+
+import logging
+import random
+import time
+from dataclasses import dataclass
+
+from . import dedup, geo, parsers
+from .fetch import FetchError, Fetcher, fetch_image
+from .llm import BudgetExceeded, LLMClient
+from .merge import merge
+from .models import Listing
+from .photo import dhash
+from .report import format_card
+from .storage import Store
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class CycleStats:
+    fetched: int = 0
+    parsed: int = 0
+    filtered: int = 0
+    new_properties: int = 0
+    merged_into_existing: int = 0
+    borderline: int = 0
+    errors: int = 0
+
+
+def hash_photos(listing: Listing, limit: int = 5) -> None:
+    hashes = []
+    for url in listing.photos[:limit]:
+        try:
+            hashes.append(dhash(fetch_image(url)))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("фото не скачалось %s: %s", url, exc)
+    listing.photo_hashes = hashes
+
+
+def enrich_with_llm(fields: dict, llm: LLMClient) -> dict:
+    text = "\n".join(
+        str(x) for x in [
+            fields.get("title"), fields.get("description"),
+            f"Цена: {fields.get('price_eur')} EUR",
+            f"Площадь: {fields.get('area_m2')} m2",
+            f"Комнаты: {fields.get('rooms')}",
+        ] if x
+    )
+    try:
+        data = llm.enrich(text)
+    except BudgetExceeded as exc:
+        log.warning("%s", exc)
+        return fields
+    except Exception as exc:  # noqa: BLE001
+        log.warning("LLM упал: %s", exc)
+        return fields
+
+    if data.get("title_ru"):
+        fields["title_ru"] = data["title_ru"]
+    if data.get("description_ru"):
+        fields["description_ru"] = data["description_ru"]
+    for key in ("infostan_eur", "deposit_eur", "min_term_months", "furnished",
+                "pets_allowed", "available_from"):
+        if fields.get(key) is None and data.get(key) is not None:
+            fields[key] = data[key]
+    if fields.get("pets") is None and data.get("pets_allowed") is not None:
+        fields["pets"] = data["pets_allowed"]
+    return fields
+
+
+def ensure_coords(fields: dict, geocoder: geo.Geocoder | None) -> dict:
+    """Нет координат — геокодим по улице/району. Точность помечаем, чтобы не врать в отчёте."""
+    if fields.get("lat") is not None or geocoder is None:
+        return fields
+    parts = [fields.get("street"), fields.get("opstina"), "Beograd", "Srbija"]
+    query = ", ".join(str(p) for p in parts if p)
+    coords = geocoder.geocode(query)
+    if coords:
+        fields["lat"], fields["lon"] = coords
+        fields["geo_precision"] = "street" if fields.get("street") else "district"
+    return fields
+
+
+def process_listing(
+    listing: Listing,
+    store: Store,
+    pool: list[Listing],
+    filters,
+    llm: LLMClient | None = None,
+    geocoder: geo.Geocoder | None = None,
+) -> tuple[str, int | None]:
+    """Возвращает ('new'|'merged'|'skipped'|'borderline', property_id)."""
+    # сохраняем всё: пул для дедупа должен быть шире фильтра отчёта
+    already_linked = store.listing_property(listing.key)
+    is_new_row = store.upsert_listing(listing)
+
+    if already_linked:
+        return "skipped", already_linked
+
+    if not filters.matches(listing.price_eur, listing.area_m2, listing.rooms, listing.opstina):
+        log.info("не прошло фильтр: %s EUR, %s m2, %s комн.", listing.price_eur, listing.area_m2, listing.rooms)
+        return "skipped", None
+
+    if not is_new_row:
+        log.info("объявление уже в базе без карточки, догоняем: %s", listing.key)
+
+    existing_pid = store.listing_property(listing.key)
+    if existing_pid:
+        return "skipped", existing_pid
+
+    match, score, borderline = dedup.find_match(listing, pool)
+    if match:
+        pid = store.listing_property(match.key)
+        if pid:
+            siblings = store.property_listings(pid)
+            merged = merge(siblings + [listing])
+            fields = ensure_coords(merged.fields, geocoder)
+            distance = geo.distance_to_center(fields.get("lat"), fields.get("lon"))
+            fields["distance_km"] = distance
+            if llm:
+                fields = enrich_with_llm(fields, llm)
+            store.update_property(pid, merged.to_dict() | {"fields": fields}, fields.get("price_eur"), distance)
+            store.link_listing(listing.key, pid)
+            pool.append(listing)
+            log.info("дубль: %s -> property %s (%s)", listing.key, pid, score.reasons if score else "")
+            return "merged", pid
+
+    merged = merge([listing])
+    fields = ensure_coords(merged.fields, geocoder)
+    fields["distance_km"] = geo.distance_to_center(fields.get("lat"), fields.get("lon"))
+    if llm:
+        fields = enrich_with_llm(fields, llm)
+    pid = store.create_property(
+        merged.to_dict() | {"fields": fields}, fields.get("price_eur"), fields.get("distance_km")
+    )
+    store.link_listing(listing.key, pid)
+    pool.append(listing)
+    if borderline:
+        log.info("спорных пар: %s (лучшая %.2f)", len(borderline), borderline[0][1].score)
+        return "borderline", pid
+    return "new", pid
+
+
+def run_cycle(
+    store: Store,
+    sources: list[str] | None = None,
+    limit_per_site: int = 10,
+    use_browser: bool = False,
+    use_llm: bool = False,
+    use_photos: bool = False,
+    dry_run: bool = False,
+) -> tuple[CycleStats, list[dict]]:
+    stats = CycleStats()
+    filters = store.get_filters()
+    llm = LLMClient(store) if use_llm else None
+    fetcher = Fetcher()
+    geocoder = geo.Geocoder(store.conn)
+    pool = store.recent_listings(days=45)
+    new_properties: list[dict] = []
+
+    selected = sources or [name for name, spec in parsers.SITES.items() if spec.enabled]
+
+    for name in selected:
+        spec = parsers.SITES.get(name)
+        if not spec:
+            log.warning("неизвестная площадка: %s", name)
+            continue
+
+        links: list[str] = []
+        try:
+            search_html = fetcher.get(spec.search_url, force_browser=use_browser or spec.browser)
+            links = parsers.extract_links(search_html, spec.base, spec.link_re, limit=limit_per_site)
+            log.info("%s: найдено ссылок %s", name, len(links))
+        except (FetchError, Exception) as exc:  # noqa: BLE001
+            log.error("%s: выдача не получена: %s", name, exc)
+            stats.errors += 1
+            continue
+
+        for url in links:
+            try:
+                html = fetcher.get(url, force_browser=use_browser or spec.browser)
+                listing = parsers.parse(html, url, name)
+                stats.fetched += 1
+                if not listing.price_eur:
+                    log.debug("%s: нет цены, пропуск %s", name, url)
+                    continue
+                stats.parsed += 1
+                if use_photos:
+                    hash_photos(listing)
+                status, pid = process_listing(listing, store, pool, filters, llm, geocoder)
+                if status == "new":
+                    stats.new_properties += 1
+                    record = store.property(pid) if pid else None
+                    if record:
+                        import json
+
+                        new_properties.append(json.loads(record["payload"]))
+                elif status == "borderline":
+                    stats.borderline += 1
+                elif status == "merged":
+                    stats.merged_into_existing += 1
+                else:
+                    stats.filtered += 1
+            except (FetchError, Exception) as exc:  # noqa: BLE001
+                log.error("%s: карточка не разобрана %s: %s", name, url, exc)
+                stats.errors += 1
+            time.sleep(random.uniform(0.6, 1.8))
+
+    if not dry_run:
+        for prop in new_properties:
+            fields = prop.get("fields", {})
+            log.info("\n%s", format_card(fields, prop.get("sources", [])))
+
+    return stats, new_properties

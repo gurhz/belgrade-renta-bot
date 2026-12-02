@@ -1,0 +1,85 @@
+"""Интеграционный тест сквозного потока: два источника -> одна карточка."""
+import json
+
+from realtybot.config import Filters
+from realtybot.models import Listing
+from realtybot.pipeline import process_listing
+from realtybot.storage import Store, connect
+
+
+def make_store(tmp_path) -> Store:
+    store = Store(connect(tmp_path / "test.sqlite3"))
+    store.set_filters(Filters(price_max=4000))
+    return store
+
+
+def oglasi_listing() -> Listing:
+    return Listing(
+        source="oglasi", source_id="4014974", url="https://oglasi/4014974",
+        title="IZDAJEM STAN NA BELIM VODAMA",
+        price_eur=400, area_m2=45, rooms=2, floor="2",
+        street="Zdravka Jovanovića", opstina="Чукарица",
+        lat=44.7502, lon=20.4105, geo_precision="exact",
+        description="Izdaje se svetao dvosoban stan, 45 m2, Bele vode.",
+        photos=["a.jpg", "b.jpg", "c.jpg"],
+    )
+
+
+def cityexpert_duplicate() -> Listing:
+    """Тот же объект, переписанный агентством: другая цена, есть Infostan, нет координат."""
+    return Listing(
+        source="cityexpert", source_id="45837", url="https://cityexpert/45837",
+        title="Dvosoban stan Bele vode, 45m2",
+        price_eur=420, area_m2=45, rooms=2, floor="2",
+        street="Zdravka Jovanovića", opstina="Чукарица",
+        description="Namešten dvosoban stan u Bele vodama, blizu autobusa. " * 2,
+        photos=["c.jpg", "d.jpg"],
+        infostan_eur=8.55, deposit_eur=400, min_term_months=12,
+    )
+
+
+def test_two_sources_become_one_property(tmp_path):
+    store = make_store(tmp_path)
+    pool: list[Listing] = []
+
+    status, pid1 = process_listing(oglasi_listing(), store, pool, store.get_filters(), geocoder=None)
+    assert status == "new"
+    assert pid1
+
+    status, pid2 = process_listing(cityexpert_duplicate(), store, pool, store.get_filters(), geocoder=None)
+    assert status == "merged"
+    assert pid2 == pid1
+
+    record = store.property(pid1)
+    payload = json.loads(record["payload"])
+    fields = payload["fields"]
+
+    assert fields["price_eur"] == 400                 # минимальная цена
+    assert fields["infostan_eur"] == 8.55             # с cityexpert
+    assert payload["field_sources"]["infostan_eur"] == "cityexpert"
+    assert fields["lat"] == 44.7502                   # координаты с oglasi
+    assert len(payload["sources"]) == 2
+    assert store.total_spend() == 0
+
+
+def test_second_run_does_not_duplicate(tmp_path):
+    store = make_store(tmp_path)
+    pool: list[Listing] = []
+
+    process_listing(oglasi_listing(), store, pool, store.get_filters(), geocoder=None)
+    status, _ = process_listing(oglasi_listing(), store, pool, store.get_filters(), geocoder=None)
+
+    assert status == "skipped"
+    assert store.conn.execute("SELECT COUNT(*) c FROM properties").fetchone()["c"] == 1
+
+
+def test_filter_still_saves_listing(tmp_path):
+    store = make_store(tmp_path)
+    store.set_filters(Filters(price_max=300))
+    expensive = oglasi_listing()
+
+    status, _ = process_listing(expensive, store, pool=[], filters=store.get_filters(), geocoder=None)
+
+    assert status == "skipped"
+    assert store.conn.execute("SELECT COUNT(*) c FROM listings").fetchone()["c"] == 1
+    assert store.conn.execute("SELECT COUNT(*) c FROM properties").fetchone()["c"] == 0

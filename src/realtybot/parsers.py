@@ -1,0 +1,350 @@
+"""Парсеры площадок.
+
+Стратегия: один generic-экстрактор по видимому тексту + точечные оверрайды там,
+где сайт отдаёт поля структурой (oglasi.rs, cityexpert.rs).
+
+Сайты делятся на два класса:
+  http     — данные в HTML (oglasi.rs)
+  browser  — только JS-рендер (4zida, halooglasi, cityexpert, nekretnine)
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass
+from urllib.parse import urljoin, urlparse
+
+from bs4 import BeautifulSoup
+
+from . import normalize as nz
+from .models import Listing
+
+log = logging.getLogger(__name__)
+
+
+# --- общие помощники ----------------------------------------------------
+
+def soup_of(html: str) -> BeautifulSoup:
+    return BeautifulSoup(html, "lxml")
+
+
+def visible_text(soup: BeautifulSoup) -> str:
+    for tag in soup(["script", "style", "noscript", "template", "svg"]):
+        tag.decompose()
+    return re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
+
+
+def meta_content(soup: BeautifulSoup, prop: str) -> str:
+    tag = soup.find("meta", attrs={"property": prop}) or soup.find("meta", attrs={"name": prop})
+    return (tag.get("content") or "").strip() if tag else ""
+
+
+def jsonld_blocks(soup: BeautifulSoup) -> list[dict]:
+    out: list[dict] = []
+    for script in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(script.string or "")
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(data, list):
+            out.extend(x for x in data if isinstance(x, dict))
+        elif isinstance(data, dict):
+            out.append(data)
+    return out
+
+
+COORD_PAIRS = [
+    (re.compile(r"Latitude\s*[:=]\s*\"?(-?\d{2}\.\d{4,})", re.I), re.compile(r"Longitude\s*[:=]\s*\"?(-?\d{2}\.\d{4,})", re.I)),
+    (re.compile(r"\"latitude\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I), re.compile(r"\"longitude\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I)),
+    (re.compile(r"\"lat\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I), re.compile(r"\"lng\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I)),
+]
+
+# Белград: широта 44.6–45.2, долгота 20.1–20.7
+FALLBACK_LAT = re.compile(r"\b(4[45]\.\d{4,})\b")
+FALLBACK_LON = re.compile(r"\b(20\.\d{4,})\b")
+
+
+def extract_coords(html: str) -> tuple[float | None, float | None, str]:
+    for lat_re, lon_re in COORD_PAIRS:
+        lat_m, lon_m = lat_re.search(html), lon_re.search(html)
+        if lat_m and lon_m:
+            lat, lon = float(lat_m.group(1)), float(lon_m.group(1))
+            if 44.0 < lat < 46.0 and 19.0 < lon < 22.0:
+                return lat, lon, "exact"
+
+    # запасной путь: единственные похожие числа в диапазоне Белграда
+    lat_m, lon_m = FALLBACK_LAT.search(html), FALLBACK_LON.search(html)
+    if lat_m and lon_m:
+        return float(lat_m.group(1)), float(lon_m.group(1)), "exact"
+    return None, None, "none"
+
+
+def extract_photos(soup: BeautifulSoup, html: str, limit: int = 12) -> list[str]:
+    urls: list[str] = []
+    for tag in soup.find_all("meta", attrs={"property": "og:image"}):
+        if tag.get("content"):
+            urls.append(tag["content"])
+    for img in soup.find_all("img"):
+        src = img.get("src") or img.get("data-src") or ""
+        if src.startswith("http") and re.search(r"\.(jpe?g|webp|png|avif)", src, re.I):
+            urls.append(src)
+    seen, out = set(), []
+    for url in urls:
+        key = url.split("?")[0]
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(url)
+        if len(out) >= limit:
+            break
+    return out
+
+
+@dataclass
+class SiteSpec:
+    name: str
+    base: str
+    search_url: str
+    link_re: re.Pattern[str]
+    browser: bool
+    enabled: bool = True
+
+
+SITES: dict[str, SiteSpec] = {
+    "oglasi": SiteSpec(
+        name="oglasi",
+        base="https://www.oglasi.rs",
+        search_url="https://www.oglasi.rs/nekretnine/izdavanje-stanova/beograd",
+        link_re=re.compile(r"^/oglas/[0-9\-]+/[a-z0-9\-]+/?$", re.I),
+        browser=False,
+    ),
+    "cityexpert": SiteSpec(
+        name="cityexpert",
+        base="https://cityexpert.rs",
+        search_url="https://cityexpert.rs/izdavanje-nekretnina/beograd",
+        link_re=re.compile(r"^/izdavanje-nekretnina/beograd/\d+/[a-z0-9\-]+$"),
+        browser=True,
+    ),
+    "4zida": SiteSpec(
+        name="4zida",
+        base="https://www.4zida.rs",
+        search_url="https://www.4zida.rs/izdavanje-stanova/beograd",
+        link_re=re.compile(r"^/izdavanje-stanova/.+/[0-9a-f]{24}$"),
+        browser=True,
+    ),
+    "halooglasi": SiteSpec(
+        name="halooglasi",
+        base="https://www.halooglasi.com",
+        search_url="https://www.halooglasi.com/nekretnine/izdavanje-stanova/beograd",
+        link_re=re.compile(r"^/nekretnine/izdavanje-stanova/.+/\d{8,}$"),
+        browser=True,
+    ),
+    "nekretnine": SiteSpec(
+        name="nekretnine",
+        base="https://www.nekretnine.rs",
+        search_url="https://www.nekretnine.rs/izdavanje-stanova/beograd",
+        link_re=re.compile(r"^/oglasi/\d+/?$"),
+        browser=True,
+    ),
+}
+
+
+# --- generic ------------------------------------------------------------
+
+def _source_id(url: str) -> str:
+    path = urlparse(url).path.rstrip("/")
+    tail = path.rsplit("/", 1)[-1]
+    if re.fullmatch(r"[0-9a-f]{24}", tail):        # 4zida
+        return tail
+    digits = re.findall(r"\d{5,}", path)
+    return digits[-1] if digits else tail
+
+
+def parse_generic(html: str, url: str, source: str) -> Listing:
+    soup = soup_of(html)
+    text = visible_text(soup)
+
+    title = meta_content(soup, "og:title") or (
+        soup.h1.get_text(" ", strip=True) if soup.h1 else ""
+    )
+    description = meta_content(soup, "og:description") or meta_content(soup, "description")
+    body = soup.find("article") or soup.find("main") or soup
+    body_text = visible_text(body)
+    if len(body_text) > len(description):
+        description = body_text[:4000]
+
+    search_blob = "\n".join([title, description, text[:20000]])
+
+    price, _ = nz.find_price(title) or (None, "")
+    if price is None:
+        price, _ = nz.find_price(search_blob)
+
+    lat, lon, precision = extract_coords(html)
+    costs = nz.extract_costs(search_blob)
+
+    street = nz.find_street(title)
+    opstina = nz.find_opstina(" ".join([title, description, text[:6000]]))
+
+    return Listing(
+        source=source,
+        source_id=_source_id(url),
+        url=url,
+        title=title.strip(),
+        price_eur=price,
+        area_m2=nz.find_area(search_blob),
+        rooms=nz.find_rooms(title) or nz.find_rooms(search_blob),
+        floor=nz.find_floor(search_blob),
+        street=street,
+        opstina=opstina,
+        lat=lat,
+        lon=lon,
+        geo_precision=precision,
+        description=description.strip()[:4000],
+        photos=extract_photos(soup, html),
+        infostan_eur=costs["infostan_eur"],
+        deposit_eur=costs["deposit_eur"],
+        min_term_months=costs["min_term_months"],
+        furnished=nz.looks_furnished(search_blob),
+        pets=nz.allows_pets(search_blob),
+    )
+
+
+# --- oglasi.rs (проверено на живом HTML) --------------------------------
+
+def parse_oglasi(html: str, url: str) -> Listing:
+    listing = parse_generic(html, url, "oglasi")
+    soup = soup_of(html)
+
+    def table_value(label: str) -> str | None:
+        for row in soup.find_all("tr"):
+            cells = row.find_all("td")
+            if len(cells) >= 2 and label.lower() in cells[0].get_text(" ", strip=True).lower():
+                return cells[1].get_text(" ", strip=True)
+        return None
+
+    location = table_value("Lokacija")
+    if location:
+        listing.opstina = nz.find_opstina(location) or listing.opstina
+
+    street = table_value("Ulica i broj")
+    if street:
+        listing.street = street.strip()
+
+    area = table_value("Kvadratura")
+    if area:
+        listing.area_m2 = nz.find_area(area) or listing.area_m2
+
+    rooms = table_value("Sobnost")
+    if rooms:
+        listing.rooms = nz.find_rooms(rooms) or listing.rooms
+
+    floor = table_value("Nivo u zgradi")
+    if floor:
+        listing.floor = nz.find_floor(floor) or listing.floor
+
+    furniture = table_value("Opremljenost")
+    if furniture:
+        listing.furnished = nz.looks_furnished(furniture)
+
+    extra = ""
+    h4 = soup.find("h4", string=re.compile("Dodatne informacije", re.I))
+    if h4 and h4.find_next("p"):
+        extra = h4.find_next("p").get_text(" ", strip=True)
+    if "depozit" in nz.norm(extra) and listing.deposit_eur is None:
+        # сумма не указана — фиксируем сам факт
+        listing.raw["deposit_required"] = True
+
+    published = soup.find("time")
+    if published and published.get("datetime"):
+        listing.published_at = published["datetime"]
+
+    body = soup.find(attrs={"itemprop": "description"})
+    if body:
+        listing.description = re.sub(r"\s+", " ", body.get_text(" ", strip=True))[:2000]
+
+    if soup.h1:
+        listing.title = soup.h1.get_text(" ", strip=True)
+    return listing
+
+
+# --- cityexpert.rs (поля структурированы, нужен браузер) ----------------
+
+LABEL_PAIRS = {
+    "Infostan": "infostan_eur",
+    "Depozit": "deposit_eur",
+    "Minimalni zakup": "min_term_months",
+}
+
+
+def parse_cityexpert(html: str, url: str) -> Listing:
+    listing = parse_generic(html, url, "cityexpert")
+    text = visible_text(soup_of(html))
+
+    for label, field in LABEL_PAIRS.items():
+        m = re.search(rf"{label}\s*([0-9][0-9.,]*)\s*(€|EUR|RSD|din|meseci|mesec)?", text, re.I)
+        if not m:
+            continue
+        try:
+            value = nz.to_number(m.group(1))
+        except ValueError:
+            continue
+        unit = (m.group(2) or "").lower()
+        if field == "min_term_months":
+            listing.min_term_months = int(value)
+        elif unit in ("rsd", "din"):
+            setattr(listing, field, round(value / nz.RSD_PER_EUR, 2))
+        else:
+            setattr(listing, field, value)
+
+    m = re.search(r"Useljivo\s*(Odmah|[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{4})", text, re.I)
+    if m:
+        listing.available_from = m.group(1)
+
+    m = re.search(r"Dozvoljeni ljubimci\s*(Ne|Da)", text, re.I)
+    if m:
+        listing.pets = m.group(1).lower() == "da"
+
+    if listing.area_m2 is None:
+        m = re.search(r"Povr[sš]ina\s*([0-9]+)\s*m", text, re.I)
+        if m:
+            listing.area_m2 = float(m.group(1))
+
+    return listing
+
+
+PARSERS = {
+    "oglasi": parse_oglasi,
+    "cityexpert": parse_cityexpert,
+}
+
+
+def parse(html: str, url: str, source: str) -> Listing:
+    parser = PARSERS.get(source, lambda h, u: parse_generic(h, u, source))
+    listing = parser(html, url)
+    if not listing.title:
+        listing.title = url
+    return listing
+
+
+# --- выдача -------------------------------------------------------------
+
+def extract_links(html: str, base: str, link_re: re.Pattern[str], limit: int = 40) -> list[str]:
+    soup = soup_of(html)
+    out: list[str] = []
+    seen: set[str] = set()
+    for a in soup.find_all("a", href=True):
+        href = a["href"].split("?")[0]
+        if not href.startswith("/"):
+            href = urljoin(base, href)
+            href = urlparse(href).path
+        if not link_re.match(href):
+            continue
+        full = base + href
+        if full in seen:
+            continue
+        seen.add(full)
+        out.append(full)
+        if len(out) >= limit:
+            break
+    return out

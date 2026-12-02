@@ -1,0 +1,57 @@
+from realtybot import normalize as nz
+
+
+def test_price_formats():
+    assert nz.find_price("Cena: 400,00 EUR")[0] == 400.0
+    assert nz.find_price("450 € mesečno")[0] == 450.0
+    assert nz.find_price("1.000 €")[0] == 1000.0
+    assert nz.find_price("55.000 RSD")[0] == round(55000 / 117, 2)
+    assert nz.find_price("без цены")[0] is None
+
+
+def test_area():
+    assert nz.find_area("Kvadratura: 45m2") == 45.0
+    assert nz.find_area("površina 62,5 m²") == 62.5
+    assert nz.find_area("нет данных") is None
+    assert nz.find_area("3 m2") is None  # мусор, а не квартира
+
+
+def test_rooms():
+    assert nz.find_rooms("Dvosoban stan") == 2.0
+    assert nz.find_rooms("Garsonjera") == 0.5
+    assert nz.find_rooms("trosoban, 3. sprat") == 3.0
+    assert nz.find_rooms("2.5-soban") == 2.5
+
+
+def test_floor_and_district():
+    assert nz.find_floor("2. sprat") == "2"
+    assert nz.find_floor("prizemlje") == "0"
+    assert nz.find_floor("potkrovlje") == "potkrovlje"
+    assert nz.find_opstina("Bele vode (Srbija, Beograd, Čukarica)") == "Чукарица"
+    assert nz.find_opstina("Lekino Brdo, Voždovac") == "Вождовац"
+    assert nz.find_opstina("Negde drugde") is None
+
+
+def test_costs_extraction():
+    text = "Depozit 400 EUR, infostan oko 60 EUR, minimalni zakup 12 meseci."
+    costs = nz.extract_costs(text)
+    assert costs["deposit_eur"] == 400.0
+    assert costs["infostan_eur"] == 60.0
+    assert costs["min_term_months"] == 12
+
+
+def test_costs_rsd():
+    costs = nz.extract_costs("Infostan 1000 RSD, depozit 450 €")
+    assert costs["infostan_eur"] == round(1000 / 117, 2)
+    assert costs["deposit_eur"] == 450.0
+
+
+def test_costs_absent():
+    costs = nz.extract_costs("Svetlo, tiho, blizu prevоza.")
+    assert costs["infostan_eur"] is None
+    assert costs["deposit_eur"] is None
+
+
+def test_norm_strips_diacritics():
+    assert nz.norm("Čukarica") == "cukarica"
+    assert nz.norm("Đorđa Stanojevića") == "djordja stanojevica"
