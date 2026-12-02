@@ -129,7 +129,7 @@ python -m pytest -q
 Ожидается:
 
 - `БД готова: /opt/realtybot/data/realty.sqlite3`
-- `35 passed` — тесты офлайн, без сети и LLM.
+- `37 passed` — тесты офлайн, без сети и LLM.
 
 ### 2.2. Локальный парсинг
 
@@ -210,15 +210,17 @@ python cli.py report --mark-sent
 
 Проверьте карточки глазами до `--mark-sent`: повторно они уже не появятся.
 
-### 2.6. Браузерный источник
+### 2.6. HTTP-источники и браузер
+
+`cityexpert`, `4zida` и `halooglasi` сейчас тянутся через HTTP (curl_cffi/httpx). Проверка:
 
 ```bash
 python cli.py cycle --sources cityexpert --limit 2
 ```
 
-Первый запуск Chromium дольше обычного. Если в логе `нужен browser-режим, но playwright не установлен` — вернитесь к 1.3.
+Если HTTP вернул оболочку без данных, `Fetcher` сам переключится на Playwright. Первый запуск Chromium дольше обычного. Если в логе `нужен browser-режим, но playwright не установлен` — вернитесь к 1.3.
 
-`nekretnine` можно проверить отдельно, но 403 — известное поведение:
+`nekretnine` — единственный источник, которому браузер нужен по умолчанию, но он отдаёт 403 и выключен в `SITES` (`enabled=False`). В обычный цикл он не попадает; проверять только явно:
 
 ```bash
 python cli.py cycle --sources nekretnine --limit 1
@@ -357,7 +359,7 @@ sudo systemctl stop realtybot-cycle.timer
 
 | Таблица | Что внутри |
 |---|---|
-| `listings` | сырые объявления, ключ `source:source_id`, `first_seen`/`last_seen`, ссылка на `property_id`; сюда попадают и не прошедшие фильтр |
+| `listings` | сырые объявления, ключ `source:source_id`, `first_seen`/`last_seen`, ссылка на `property_id`; сюда попадают и не прошедшие фильтр, и объявления без цены |
 | `properties` | склеенные карточки, `payload` в JSON, цена, расстояние, флаг `sent` |
 | `settings` | фильтры (`filters`) и флаг `parsing` |
 | `geocache` | кэш координат Nominatim |
@@ -718,7 +720,7 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] `timedatectl` — `Europe/Belgrade`.
 - [ ] `.env` существует, права `600`, `TELEGRAM_ADMIN_ID` не `0`.
 - [ ] `python cli.py init` создаёт `/opt/realtybot/data/realty.sqlite3`.
-- [ ] `python -m pytest -q` — `35 passed`.
+- [ ] `python -m pytest -q` — `37 passed`.
 - [ ] `parse` на `fixtures/oglasi_4014974.html` даёт цену 400, площадь 45, комнаты 2, Чукарицу.
 - [ ] `dedup-demo` — лучший дубль `4zida`, оценка около 0.974, спорных 0.
 - [ ] `cycle --sources oglasi --limit 5` — `errors: 0`, есть `fetched`/`parsed`.

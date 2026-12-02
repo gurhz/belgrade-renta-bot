@@ -13,7 +13,7 @@ MVP собран и работает на живых данных. Офлайн-
    - `4zida`: ссылка на снятое объявление редиректит на список (`CollectionPage`), такие страницы отсекаются.
    - `nekretnine` — 403, `kupujemprodajem` — 403 (KP вне MVP).
 2. **Каркас**: `models`, `storage` (SQLite), `config`, `fetch` (httpx/curl_cffi → Playwright), `normalize`.
-3. **Парсеры**: generic-экстрактор + оверрайды `oglasi` и `cityexpert`; `SITES` с URL выдачи и регэкспами ссылок.
+3. **Парсеры**: generic + `oglasi`, `cityexpert`, `halooglasi`; `SITES` с URL выдачи и регэкспами ссылок. По исследованию `docs/site-research.md` три площадки переведены с браузера на HTTP: cityexpert (SSR + API), 4zida (SSR flight), halooglasi (curl_cffi + JSON).
 4. **Дедуп**: блокинг, dHash фото, триграммы, близость цены, пороги 0.82 / 0.60.
 5. **Склейка**: провенанс полей, приоритеты (Infostan ← cityexpert, координаты ← oglasi), конфликты.
 6. **Гео**: haversine, Nominatim с кэшем в SQLite, OSRM.

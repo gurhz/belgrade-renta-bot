@@ -54,6 +54,33 @@ def test_halooglasi_takes_price_from_jsonld(halo_rendered_html):
     assert listing.opstina == "Нови Београд"
 
 
+def test_halooglasi_extracts_structure_and_coords(halo_rendered_html):
+    url = "https://www.halooglasi.com/nekretnine/izdavanje-stanova/novi-beograd---ledine-68975/5425648021359"
+    listing = parsers.parse(halo_rendered_html, url, "halooglasi")
+
+    assert listing.area_m2 == 40.0
+    assert listing.rooms == 1.0
+    assert listing.floor == "1/2"
+    assert abs(listing.lat - 44.8088) < 0.001
+    assert abs(listing.lon - 20.3479) < 0.001
+    assert listing.raw.get("deposit_required") is True
+
+
+def test_cityexpert_http_without_browser(cityexpert_live_html):
+    """cityexpert отдаёт полные данные обычным HTTP — браузер не нужен."""
+    url = "https://cityexpert.rs/izdavanje-nekretnina/beograd/10221/dvosoban-stan-dobracina-stari-grad"
+    listing = parsers.parse(cityexpert_live_html, url, "cityexpert")
+
+    assert listing.price_eur == 1200.0
+    assert listing.area_m2 == 76.0
+    assert listing.rooms == 2.0
+    assert listing.opstina == "Стари Град"
+    assert abs(listing.lat - 44.81751) < 0.0001
+    assert abs(listing.lon - 20.45992) < 0.0001
+    assert listing.infostan_eur == round(15000 / 117, 2)
+    assert listing.deposit_eur == 2400.0
+
+
 def test_4zida_stale_link_is_collection_page(zida_rendered_html):
     """Ссылка на снятое объявление отдаёт список — это не карточка, её нельзя публиковать."""
     url = "https://www.4zida.rs/izdavanje-stanova/lekino-brdo-vozdovac-opstina-beograd/dvosoban-stan/6b022a6ec0ffd563ed09617f"

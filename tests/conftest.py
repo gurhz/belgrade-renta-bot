@@ -27,3 +27,8 @@ def halo_rendered_html() -> str:
 @pytest.fixture
 def zida_rendered_html() -> str:
     return (FIXTURES / "zida_rendered.html").read_text(encoding="utf-8", errors="ignore")
+
+
+@pytest.fixture
+def cityexpert_live_html() -> str:
+    return (FIXTURES / "cityexpert_10221.html").read_text(encoding="utf-8", errors="ignore")

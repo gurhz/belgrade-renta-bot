@@ -58,6 +58,7 @@ COORD_PAIRS = [
     (re.compile(r"Latitude\s*[:=]\s*\"?(-?\d{2}\.\d{4,})", re.I), re.compile(r"Longitude\s*[:=]\s*\"?(-?\d{2}\.\d{4,})", re.I)),
     (re.compile(r"\"latitude\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I), re.compile(r"\"longitude\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I)),
     (re.compile(r"\"lat\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I), re.compile(r"\"lng\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I)),
+    (re.compile(r"\"mapLat\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I), re.compile(r"\"mapLng\"\s*:\s*\"?(-?\d{2}\.\d{4,})", re.I)),
 ]
 
 # Белград: широта 44.6–45.2, долгота 20.1–20.7
@@ -77,6 +78,11 @@ def extract_coords(html: str) -> tuple[float | None, float | None, str]:
     lat_m, lon_m = FALLBACK_LAT.search(html), FALLBACK_LON.search(html)
     if lat_m and lon_m:
         return float(lat_m.group(1)), float(lon_m.group(1)), "exact"
+
+    # пары вида "44.813900,20.397600" (halooglasi GeoLocationRPT и подобные)
+    pair = re.search(r"\b(44\.\d{4,})\s*,\s*(20\.\d{4,})\b", html)
+    if pair:
+        return float(pair.group(1)), float(pair.group(2)), "exact"
     return None, None, "none"
 
 
@@ -128,21 +134,21 @@ SITES: dict[str, SiteSpec] = {
         base="https://cityexpert.rs",
         search_urls=["https://cityexpert.rs/izdavanje-nekretnina/beograd"],
         link_re=re.compile(r"^/izdavanje-nekretnina/beograd/\d+/[a-z0-9\-]+$"),
-        browser=True,
+        browser=False,  # httpx отдаёт полный SSR с ng-state
     ),
     "4zida": SiteSpec(
         name="4zida",
         base="https://www.4zida.rs",
         search_urls=["https://www.4zida.rs/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/izdavanje-stanova/.+/[0-9a-f]{24}$"),
-        browser=True,
+        browser=False,  # SSR flight-данные в обычном HTML
     ),
     "halooglasi": SiteSpec(
         name="halooglasi",
         base="https://www.halooglasi.com",
         search_urls=["https://www.halooglasi.com/nekretnine/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/nekretnine/izdavanje-stanova/.+/\d{8,}$"),
-        browser=True,
+        browser=False,  # но обязателен curl_cffi: httpx режет Cloudflare
     ),
     "nekretnine": SiteSpec(
         name="nekretnine",
@@ -150,6 +156,7 @@ SITES: dict[str, SiteSpec] = {
         search_urls=["https://www.nekretnine.rs/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/oglasi/\d+/?$"),
         browser=True,
+        enabled=False,  # DataDome: 403 на всё, включать только с резидентным прокси
     ),
 }
 
@@ -379,9 +386,53 @@ def parse_cityexpert(html: str, url: str) -> Listing:
     return listing
 
 
+def _attr_number(html: str, key: str) -> float | None:
+    match = re.search(rf'"{key}"\s*:\s*(-?\d+(?:\.\d+)?)', html)
+    return float(match.group(1)) if match else None
+
+
+def parse_halooglasi(html: str, url: str) -> Listing:
+    """Данные лежат в QuidditaEnvironment.CurrentClassified — тянем поля регэкспом по ключам."""
+    listing = parse_generic(html, url, "halooglasi")
+
+    price = _attr_number(html, "cena_d")
+    if price:
+        listing.price_eur = price
+    area = _attr_number(html, "kvadratura_d")
+    if area and 8 <= area <= 500:
+        listing.area_m2 = area
+
+    rooms = re.search(r'"broj_soba_s"\s*:\s*"([^"]+)"', html)
+    if rooms:
+        try:
+            listing.rooms = float(rooms.group(1).replace(",", "."))
+        except ValueError:
+            listing.rooms = nz.find_rooms(rooms.group(1))
+
+    floor = re.search(r'"sprat_s"\s*:\s*"?([^",]+)', html)
+    total = re.search(r'"sprat_od_s"\s*:\s*"?([^",]+)', html)
+    if floor:
+        listing.floor = f"{floor.group(1)}/{total.group(1)}" if total else floor.group(1)
+
+    geo = re.search(r'"GeoLocationRPT"\s*:\s*"(-?\d+\.\d+),\s*(-?\d+\.\d+)"', html)
+    if geo:
+        listing.lat, listing.lon = float(geo.group(1)), float(geo.group(2))
+        listing.geo_precision = "exact"
+
+    if re.search(r'"dodatno_ss"\s*:\s*\[[^\]]*Depozit', html):
+        listing.raw["deposit_required"] = True
+
+    location = re.search(r'"lokacija_s"\s*:\s*"([^"]+)"', html)
+    if location:
+        listing.opstina = nz.find_opstina(location.group(1)) or listing.opstina
+
+    return listing
+
+
 PARSERS = {
     "oglasi": parse_oglasi,
     "cityexpert": parse_cityexpert,
+    "halooglasi": parse_halooglasi,
 }
 
 
