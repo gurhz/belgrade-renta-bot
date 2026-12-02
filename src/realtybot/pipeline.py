@@ -159,7 +159,7 @@ def run_cycle(
         return stats, []
 
     filters = store.get_filters()
-    llm = LLMClient(store) if use_llm else None
+    llm = LLMClient(store) if use_llm else None  # MOCK_LLM=1 в .env — аварийный выключатель
     fetcher = Fetcher()
     geocoder = geo.Geocoder(store.conn)
     pool = store.recent_listings(days=45)

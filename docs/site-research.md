@@ -17,8 +17,34 @@
 |---|---|---|---|
 | **cityexpert.rs** | `GET /api/Search?req=<json>` — JSON; `GET /api/Search/Map?req=<json>` — JSON; HTML карточки содержит `ng-state` с полной моделью | **да** | 100 объявлений на запрос (по умолчанию 30): цена, площадь, комнаты (`structure`), `location` = `"lat, lon"`, район, улица, этаж, `firstPublished`, `availableFrom`, мебель/техника. `Search/Map` — 702 объекта `{propId, mapLat, mapLng, ptId}` одним ответом 55 КБ. Карточка (HTML) — `expenses` (инфостан строкой `15000 RSD`), `expDeposit`/`expDepositAmount`, описание, `basInfAvailableFrom` |
 | **4zida.rs** | обычный `GET` страницы + `self.__next_f` (SSR flight-данные) | **да** | 20 объявлений на страницу (`?strana=N`): `price`, `m2`, `roomCount`, `floor`, `totalFloors`, `furnished`, `heatingType`, `garage`, `elevator`, `createdAt`, `lastActivatedAt`, `address`, `type`. Карточка — точные `latitude`/`longitude`. `sitemap/ads/newest.xml` — 785 URL с `lastmod` |
-| **halooglasi.com** | обычный `GET` страницы; `QuidditaEnvironment.serverListData` (список) и `QuidditaEnvironment.CurrentClassified` (карточка) | **да** на страницах списка и карточки (Turnstile стоит только на главной/служебных) | Список: 20 объявлений (`Id`, `RelativeUrl`, `ValidFrom`, `CreatedAt`, `GeoLocationRPT`), пагинация `?page=N`, `TotalCount=3522`, `TotalPages=177`. Карточка: `cena_d`, `kvadratura_d`, `broj_soba_s`, `sprat_s`/`sprat_od_s`, `mesecne_rezije_d` (инфостан), `GeoLocationRPT` = `"44.813900,20.397600"`, флаг `Depozit` в `dodatno_ss` |
+| **halooglasi.com** | обычный `GET` страницы; `QuidditaEnvironment.serverListData` (список) и `QuidditaEnvironment.CurrentClassified` (карточка) | **да**, но только через `curl_cffi` (httpx получает Cloudflare 403); Turnstile стоит на главной/служебных | Список: 20 объявлений (`Id`, `RelativeUrl`, `ValidFrom`, `CreatedAt`, `GeoLocationRPT`), пагинация `?page=N`, `TotalCount=3522`, `TotalPages=177`. Карточка: `cena_d`, `kvadratura_d`, `broj_soba_s`, `sprat_s`/`sprat_od_s`, `mesecne_rezije_d` (инфостан), `GeoLocationRPT` = `"44.813900,20.397600"`, флаг `Depozit` в `dodatno_ss` |
 | **nekretnine.rs** | — | **нет** | 403 на всё: DataDome (`geo.captcha-delivery.com`) |
+
+---
+
+## 0. Проверка на реальном стеке: httpx 0.28.1 против curl_cffi
+
+`curl.exe` ходит со своим TLS-отпечатком, поэтому отдельно проверил теми клиентами, что есть в проекте
+(`requirements.txt`: httpx + curl_cffi), с тем же UA Chrome.
+
+| Запрос | httpx | curl_cffi `impersonate="chrome"` |
+|---|---|---|
+| cityexpert `/api/Search` | **200**, 62 845 байт | — |
+| cityexpert карточка (HTML) | **200**, 405 362 байта | — |
+| 4zida список | **200**, 1 227 086 байт | — |
+| 4zida карточка | **200**, 560 198 байт | — |
+| halooglasi список | **403**, 6 018 байт (`<title>Just a moment...</title>`) | **200**, 341 708 байт |
+| halooglasi карточка | — | **200**, 284 798 байт, `cena_d` на месте |
+
+Полные браузерные заголовки (`Accept`, `Accept-Language`, `Sec-Fetch-*`) для halooglasi через httpx **не помогают** —
+403 остаётся. Причина — TLS-отпечаток: Cloudflare пропускает curl/curl_cffi и режет OpenSSL-клиент httpx.
+
+Вывод по стеку:
+
+- cityexpert и 4zida — обычный httpx, без трюков.
+- halooglasi — **только curl_cffi с `impersonate`**, иначе Cloudflare отдаёт JS-заглушку. Это ровно тот путь,
+  который уже описан в `AGENTS.md` («сначала curl_cffi, браузер — fallback»), просто для этой площадки
+  он обязателен, а не желателен.
 
 ---
 
@@ -135,6 +161,10 @@ curl.exe -s --max-time 20 -A "<UA Chrome>" ^
 Координаты в `location` — строка с пробелом после запятой; точность совпадает с `mapLat/mapLng` карточки
 (44.8018 / 20.48052), то есть это уже точка дома, а не центр района.
 
+> Важно: это расходится с текущим `AGENTS.md` («у cityexpert координаты скрыты до просмотра»).
+> В живых ответах 2026-12-02 координаты есть и в списке (`location`), и в карточке (`mapLat`/`mapLng`),
+> и отдельным массивом в `/api/Search/Map`.
+
 ---
 
 ## 2. 4zida.rs — SSR есть, но без API
@@ -225,8 +255,9 @@ curl.exe -s --max-time 20 -A "<UA Chrome>" "https://www.4zida.rs/sitemap/ads/new
 
 ## 3. halooglasi.com — Turnstile только на входе, данные в HTML
 
-Главная отдаёт Cloudflare (в HTML есть `turnstile`), но **страницы списка и карточки приходят целиком**,
-без challenge, обычным GET.
+Главная отдаёт Cloudflare (в HTML есть `turnstile`), но **страницы списка и карточки приходят целиком** —
+если клиент проходит по TLS-отпечатку: `curl.exe` и `curl_cffi` получают 200, а `httpx` — 403
+(`Just a moment...`, см. раздел 0). Ниже команды даны через curl; в коде использовать `curl_cffi`.
 
 ### 3.1 Список
 
@@ -259,12 +290,16 @@ curl.exe -sL --max-time 20 -A "<UA Chrome>" ^
 ```
 
 ```js
-QuidditaEnvironment.CurrentClassified={"Id":"5425648077938","Title":"Dvoiposoban stan u Kumodrazu ",
-"TextHtml":"<p>...</p>","ValidFrom":"2026-12-02T20:50:10.27Z","ValidTo":"2027-01-01T20:50:10.27Z",
-"GeoLocationRPT":"44.746135,20.510536","ImageURLs":[...]}
+QuidditaEnvironment.CurrentClassified={"Id":"5425648078260","Title":"...",
+"TextHtml":"<p>...</p>","ValidFrom":"2026-12-02T20:39:23.577Z","ValidTo":"...",
+"GeoLocationRPT":"44.813900,20.397600","ImageURLs":[...]}
 ```
 
-Плюс плоская модель атрибутов (ключи с суффиксами `_d` double, `_s` string, `_l` id, `_ss` список):
+(Для сравнения, в другой карточке — Кумодраж, `5425648077938` — тот же блок:
+`"ValidFrom":"2026-12-02T20:50:10.27Z"`, `"GeoLocationRPT":"44.746135,20.510536"`.)
+
+Плюс плоская модель атрибутов (ключи с суффиксами `_d` double, `_s` string, `_l` id, `_ss` список).
+Значения ниже — с карточки Newport (`5425648078260`):
 
 ```
 cena_d = 1800.0
@@ -275,14 +310,15 @@ namestenost_s = "namešteno"
 grejanje_s = "CG"
 grad_s = "Beograd"      lokacija_s = "Opština Novi Beograd"      mikrolokacija_s = "Blok 65"
 ulica_t = "Tadije Sondermajera"
-mesecne_rezije_d = 50.0            // инфостан, EUR/мес
 dodatno_ss = ["Depozit","Nije poslednji sprat"]
 GeoLocationRPT = "44.813900,20.397600"
 ValidFrom = "2026-12-02T20:39:23.577Z"
 ```
 
+Инфостан — отдельное числовое поле `mesecne_rezije_d`: в карточке Кумодража `50.0`, в карточке Newport
+поле отсутствует (продавец не заполнил), т.е. оно опциональное.
+
 Суммы депозита нет — только флаг `Depozit` в `dodatno_ss` (в отличие от cityexpert).
-`mesecne_rezije_d` на второй карточке отсутствовал (не заполнен у продавца) — поле опциональное.
 
 Итог: список даёт id/url/дату/координаты, но не цену; карточка даёт всё, включая инфостан.
 Схема «список → карточки» = 1 + N запросов обычным HTTP.
@@ -341,8 +377,8 @@ curl.exe -s --max-time 20 -A "<UA Chrome>" -H "Accept: text/html,..." -H "Accept
 | Площадка | Сейчас | Можно | Что это даёт |
 |---|---|---|---|
 | **cityexpert.rs** | Playwright (оболочка Angular) | **да, полностью HTTP** | 8 запросов по 100 → все 702 аренды Белграда; `Search/Map` — все координаты одним ответом 55 КБ; карточка — 1 GET HTML, оттуда инфостан и депозит. Никаких кук и Referer. |
-| **4zida.rs** | Playwright (1,2 МБ на страницу) | **да, HTTP** | Список — 20 объявлений на `?strana=N`, есть цена/площадь/комнаты/этаж/мебель/дата. Карточка — 1 GET, точные координаты. Для инкремента — `sitemap/ads/newest.xml` (785 URL с `lastmod`), чтобы не тянуть 1,2 МБ × 325 страниц каждые 30 минут. |
-| **halooglasi.com** | Playwright + рендер JSON-LD | **да, HTTP** | Список — 20 id/url/координат на `?page=N` (177 страниц, 3522 объявления), карточка — 1 GET с ценой, площадью, комнатами, этажом, инфостаном и координатами. JSON-LD `Product` остаётся как fallback-проверка цены. |
+| **4zida.rs** | Playwright (1,2 МБ на страницу) | **да, HTTP** | Список — 20 объявлений на `?strana=N`, есть цена/площадь/комнаты/этаж/мебель/дата. Карточка — 1 GET, точные координаты. Для инкремента — `sitemap/ads/newest.xml` (785 URL с `lastmod`), чтобы не тянуть 1,2 МБ на каждую из ~325 страниц (в meta заявлено «više od 6.500 oglasa» — число маркетинговое, не точное) каждые 30 минут. |
+| **halooglasi.com** | Playwright + рендер JSON-LD | **да, HTTP через curl_cffi** | Список — 20 id/url/координат на `?page=N` (177 страниц, 3522 объявления), карточка — 1 GET с ценой, площадью, комнатами, этажом, инфостаном и координатами. JSON-LD `Product` остаётся как fallback-проверка цены. |
 | **nekretnine.rs** | Playwright / 403 | **нет** | DataDome. Оставляем браузер или выкидываем из MVP. |
 
 Практические замечания для реализации:
@@ -354,6 +390,8 @@ curl.exe -s --max-time 20 -A "<UA Chrome>" -H "Accept: text/html,..." -H "Accept
 4. 4zida-карточка снятого объявления уходит на `?redirection=not-found` и не содержит `price` — это надёжный признак «снято».
 5. halooglasi-модель — не JSON (ключи без кавычек в части объектов, `ListHTML` с экранированным HTML):
    надёжнее вытаскивать нужные `"ключ":значение` регулярками по суффиксам `_d/_s/_l/_ss`, чем `json.loads`.
-6. Всем трём площадкам нужен браузерный UA; без него 4zida может отдать оболочку (именно так, видимо, и получились 28 КБ).
+6. Всем трём площадкам нужен браузерный UA, а halooglasi — ещё и `curl_cffi` с `impersonate="chrome"`:
+   `httpx` на нём получает Cloudflare 403 даже с полным набором браузерных заголовков.
+   Без UA 4zida может отдать оболочку — вероятно, так и получились 28 КБ в прошлой проверке.
 7. `firstPublished` есть у cityexpert и halooglasi (`ValidFrom`), у 4zida — `createdAt`/`lastActivatedAt`.
-   У oglasi.rs дата берётся из карточки, как и раньше.
+   Для oglasi.rs источник даты надо смотреть отдельно — он не входил в это исследование.

@@ -288,10 +288,26 @@ def allows_pets(text: str) -> bool | None:
     return None
 
 
-DAILY_MARKERS = ("na dan", "po danu", "dnevno", "dnevni najam", "dnevna najamnina", "per day", "daily")
+_DAILY_RES = [
+    re.compile(r"\bdnevni najam\b"),
+    re.compile(r"\bdnevna najamnina\b"),
+    re.compile(r"\bpo danu\b"),
+    re.compile(r"\bper day\b"),
+    re.compile(r"\bdaily rent\b"),
+    re.compile(r"\bdnevno izdavanje\b"),
+    re.compile(r"\b(?:stan|apartman|soba|smestaj|smještaj)\s+na\s+dan\b"),
+    re.compile(r"\bizdavanje\s+na\s+dan\b"),
+    re.compile(r"\b(?:eur|rsd|din)\s*(?:/|po|na)\s*dan\b"),
+    re.compile(r"\bcena\s*(?:je\s*)?(?:po|na)\s*dan\b"),
+]
 
 
 def is_daily_rental(text: str) -> bool:
-    """Посуточная аренда. В отчёте по месячной она мусор: 40 € за ночь — не 40 €/мес."""
+    """Посуточная аренда. В отчёте по месячной она мусор: 40 € за ночь — не 40 €/мес.
+
+    Важно не поймать «dnevni boravak» (гостиная) и «useljivo na dan potpisivanja».
+    """
+    if not text:
+        return False
     n = norm(text)
-    return any(marker in n for marker in DAILY_MARKERS)
+    return any(pattern.search(n) for pattern in _DAILY_RES)

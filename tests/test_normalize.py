@@ -61,5 +61,8 @@ def test_daily_rental_detected():
     assert nz.is_daily_rental("Stan na dan, Aviv Park, 40 EUR")
     assert nz.is_daily_rental("Izdavanje dnevno / po danu")
     assert nz.is_daily_rental("Daily rent, city center")
+    assert nz.is_daily_rental("Cena 5000 RSD na dan")
     assert not nz.is_daily_rental("Dvosoban stan, dnevna soba, 45m2")
     assert not nz.is_daily_rental("Izdaje se na duži period")
+    assert not nz.is_daily_rental("Useljivo na dan potpisivanja ugovora, 400 EUR")
+    assert not nz.is_daily_rental("Tri spavaće sobe, dnevnog boravka i kuhinje")
