@@ -129,7 +129,7 @@ python -m pytest -q
 Ожидается:
 
 - `БД готова: /opt/realtybot/data/realty.sqlite3`
-- `34 passed` — тесты офлайн, без сети и LLM.
+- `35 passed` — тесты офлайн, без сети и LLM.
 
 ### 2.2. Локальный парсинг
 
@@ -189,10 +189,12 @@ python cli.py cycle --sources oglasi --limit 5
 
 ```json
 {"fetched": ..., "parsed": ..., "filtered": ..., "new_properties": ...,
- "merged_into_existing": ..., "borderline": ..., "errors": 0}
+ "merged_into_existing": ..., "borderline": ..., "skipped_known": ..., "errors": 0}
 ```
 
 `errors: 0` на oglasi — норма. Если ошибки, смотрите `journalctl` или запустите с `-v`.
+
+`skipped_known` — ссылки, которые уже видели за последние 24 часа и не скачивали повторно. На первом запуске по чистой БД он равен 0; при повторном цикле в тот же день это нормально.
 
 Затем:
 
@@ -355,7 +357,7 @@ sudo systemctl stop realtybot-cycle.timer
 
 | Таблица | Что внутри |
 |---|---|
-| `listings` | сырые объявления, ключ `source:source_id`, `first_seen`/`last_seen`, ссылка на `property_id` |
+| `listings` | сырые объявления, ключ `source:source_id`, `first_seen`/`last_seen`, ссылка на `property_id`; сюда попадают и не прошедшие фильтр |
 | `properties` | склеенные карточки, `payload` в JSON, цена, расстояние, флаг `sent` |
 | `settings` | фильтры (`filters`) и флаг `parsing` |
 | `geocache` | кэш координат Nominatim |
@@ -716,7 +718,7 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] `timedatectl` — `Europe/Belgrade`.
 - [ ] `.env` существует, права `600`, `TELEGRAM_ADMIN_ID` не `0`.
 - [ ] `python cli.py init` создаёт `/opt/realtybot/data/realty.sqlite3`.
-- [ ] `python -m pytest -q` — `34 passed`.
+- [ ] `python -m pytest -q` — `35 passed`.
 - [ ] `parse` на `fixtures/oglasi_4014974.html` даёт цену 400, площадь 45, комнаты 2, Чукарицу.
 - [ ] `dedup-demo` — лучший дубль `4zida`, оценка около 0.974, спорных 0.
 - [ ] `cycle --sources oglasi --limit 5` — `errors: 0`, есть `fetched`/`parsed`.
@@ -728,4 +730,4 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] Ручной `systemctl start realtybot-cycle.service` завершается без traceback в журнале.
 - [ ] Бэкап создаётся, `PRAGMA integrity_check` на копии возвращает `ok`.
 - [ ] Для `nekretnine` известен статус 403; источник выключен или работает через прокси.
-- [ ] В журнале нет `database is locked`; при появлении включён WAL (раздел 4.5).
+- [ ] В журнале нет `database is locked`; если появился — проверен режим WAL (раздел 4.5).

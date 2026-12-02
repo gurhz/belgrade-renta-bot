@@ -286,3 +286,12 @@ def allows_pets(text: str) -> bool | None:
     if "ljubimci" in n and ("dozvoljen" in n or "moguc" in n):
         return True
     return None
+
+
+DAILY_MARKERS = ("na dan", "po danu", "dnevno", "dnevni najam", "dnevna najamnina", "per day", "daily")
+
+
+def is_daily_rental(text: str) -> bool:
+    """Посуточная аренда. В отчёте по месячной она мусор: 40 € за ночь — не 40 €/мес."""
+    n = norm(text)
+    return any(marker in n for marker in DAILY_MARKERS)

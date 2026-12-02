@@ -26,6 +26,7 @@ class CycleStats:
     new_properties: int = 0
     merged_into_existing: int = 0
     borderline: int = 0
+    skipped_known: int = 0
     errors: int = 0
 
 
@@ -173,16 +174,26 @@ def run_cycle(
             continue
 
         links: list[str] = []
-        try:
-            search_html = fetcher.get(spec.search_url, force_browser=use_browser or spec.browser)
-            links = parsers.extract_links(search_html, spec.base, spec.link_re, limit=limit_per_site)
-            log.info("%s: найдено ссылок %s", name, len(links))
-        except (FetchError, Exception) as exc:  # noqa: BLE001
-            log.error("%s: выдача не получена: %s", name, exc)
-            stats.errors += 1
+        for search_url in spec.search_urls:
+            try:
+                search_html = fetcher.get(search_url, force_browser=use_browser or spec.browser)
+                found = parsers.extract_links(search_html, spec.base, spec.link_re, limit=limit_per_site)
+                links.extend(found)
+                log.info("%s: %s ссылок с %s", name, len(found), search_url)
+            except Exception as exc:  # noqa: BLE001
+                log.error("%s: выдача не получена (%s): %s", name, search_url, exc)
+                stats.errors += 1
+
+        # одна и та же карточка может прийти из двух выдач
+        links = list(dict.fromkeys(links))
+        if not links:
             continue
 
         for url in links:
+            key = f"{name}:{parsers._source_id(url)}"
+            if store.was_seen(key, hours=24):
+                stats.skipped_known += 1
+                continue
             try:
                 html = fetcher.get(url, force_browser=use_browser or spec.browser)
                 listing = parsers.parse(html, url, name)
@@ -190,8 +201,12 @@ def run_cycle(
                 if listing.raw.get("page_type") == "collection":
                     log.info("%s: по ссылке страница-список, объявление снято: %s", name, url)
                     continue
+                if listing.raw.get("daily"):
+                    log.info("%s: посуточная аренда, пропуск: %s", name, url)
+                    continue
                 if not listing.price_eur:
                     log.debug("%s: нет цены, пропуск %s", name, url)
+                    store.upsert_listing(listing)  # чтобы не дёргать карточку каждый цикл
                     continue
                 stats.parsed += 1
                 if use_photos:

@@ -105,7 +105,7 @@ def extract_photos(soup: BeautifulSoup, html: str, limit: int = 12) -> list[str]
 class SiteSpec:
     name: str
     base: str
-    search_url: str
+    search_urls: list[str]
     link_re: re.Pattern[str]
     browser: bool
     enabled: bool = True
@@ -115,35 +115,39 @@ SITES: dict[str, SiteSpec] = {
     "oglasi": SiteSpec(
         name="oglasi",
         base="https://www.oglasi.rs",
-        search_url="https://www.oglasi.rs/nekretnine/izdavanje-stanova/beograd",
+        # две выдачи: дешёвые (бэкфилл) и свежие (новинки), дубли отсеет дедуп
+        search_urls=[
+            "https://www.oglasi.rs/nekretnine/izdavanje-stanova/beograd?s=pa&i=96",
+            "https://www.oglasi.rs/nekretnine/izdavanje-stanova/beograd?i=96",
+        ],
         link_re=re.compile(r"^/oglas/[0-9\-]+/[a-z0-9\-]+/?$", re.I),
         browser=False,
     ),
     "cityexpert": SiteSpec(
         name="cityexpert",
         base="https://cityexpert.rs",
-        search_url="https://cityexpert.rs/izdavanje-nekretnina/beograd",
+        search_urls=["https://cityexpert.rs/izdavanje-nekretnina/beograd"],
         link_re=re.compile(r"^/izdavanje-nekretnina/beograd/\d+/[a-z0-9\-]+$"),
         browser=True,
     ),
     "4zida": SiteSpec(
         name="4zida",
         base="https://www.4zida.rs",
-        search_url="https://www.4zida.rs/izdavanje-stanova/beograd",
+        search_urls=["https://www.4zida.rs/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/izdavanje-stanova/.+/[0-9a-f]{24}$"),
         browser=True,
     ),
     "halooglasi": SiteSpec(
         name="halooglasi",
         base="https://www.halooglasi.com",
-        search_url="https://www.halooglasi.com/nekretnine/izdavanje-stanova/beograd",
+        search_urls=["https://www.halooglasi.com/nekretnine/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/nekretnine/izdavanje-stanova/.+/\d{8,}$"),
         browser=True,
     ),
     "nekretnine": SiteSpec(
         name="nekretnine",
         base="https://www.nekretnine.rs",
-        search_url="https://www.nekretnine.rs/izdavanje-stanova/beograd",
+        search_urls=["https://www.nekretnine.rs/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/oglasi/\d+/?$"),
         browser=True,
     ),
@@ -268,7 +272,7 @@ def parse_generic(html: str, url: str, source: str) -> Listing:
         min_term_months=costs["min_term_months"],
         furnished=nz.looks_furnished(search_blob),
         pets=nz.allows_pets(search_blob),
-        raw={"page_type": page_type},
+        raw={"page_type": page_type, "daily": nz.is_daily_rental(search_blob)},
     )
 
 

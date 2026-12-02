@@ -99,6 +99,11 @@ class Store:
         row = self.conn.execute("SELECT property_id FROM listings WHERE key = ?", (key,)).fetchone()
         return row["property_id"] if row and row["property_id"] else None
 
+    def was_seen(self, key: str, hours: int = 24) -> bool:
+        """Недавно видели — карточку можно не скачивать. Главная экономия трафика в цикле."""
+        row = self.conn.execute("SELECT last_seen FROM listings WHERE key = ?", (key,)).fetchone()
+        return bool(row and row["last_seen"] >= int(time.time()) - hours * 3600)
+
     def recent_listings(self, days: int = 45) -> list[Listing]:
         cutoff = int(time.time()) - days * 86400
         rows = self.conn.execute(
