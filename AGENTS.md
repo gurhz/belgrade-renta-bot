@@ -115,7 +115,7 @@ python -m pytest -q                                  # 44 теста, офлай
 
 `.env`: `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_ID`, `MOCK_LLM`, `PROXY_URL`.
 
-Бюджет LLM: `LLM_HARD_CAP_CNY = 1.0`, цены `2.2 / 8.6` CNY за 1 млн токенов (с запасом). Расход пишется в `llm_spend`, проверяется до вызова и после.
+Бюджет LLM: `LLM_HARD_CAP_CNY = 1.0`, цены `2.2 / 8.6` CNY за 1 млн токенов (с запасом). Расход пишется в `llm_spend`, проверяется до вызова и после. Счётчик живёт в БД: удаление `data/` его сбрасывает, поэтому для продакшена лимит дублируется балансом ключа на стороне DeepSeek.
 
 ## 8. План и статус
 
