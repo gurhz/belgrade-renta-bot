@@ -1,0 +1,60 @@
+"""Бот без токена: send() печатает в stdout, логику команд можно проверить офлайн."""
+from realtybot.bot import Bot
+from realtybot.storage import Store, connect
+
+
+def make_bot(tmp_path, admin: int = 123) -> Bot:
+    bot = Bot(Store(connect(tmp_path / "bot.sqlite3")))
+    bot.token = ""
+    bot.admin = admin
+    return bot
+
+
+def update(text: str, user: int = 123, chat: int = 1) -> dict:
+    return {"message": {"text": text, "chat": {"id": chat}, "from": {"id": user}}}
+
+
+def test_set_price_updates_filters(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+    bot.handle(update("/set_price 450"))
+
+    assert bot.store.get_filters().price_max == 450.0
+    assert "450" in capsys.readouterr().out
+
+
+def test_set_price_rejects_garbage(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+    bot.handle(update("/set_price дорого"))
+
+    assert bot.store.get_filters().price_max == 500.0
+    assert "Формат" in capsys.readouterr().out
+
+
+def test_stop_and_start_toggle_flag(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle(update("/stop"))
+    assert bot.store.get_flag("parsing", "on") == "off"
+
+    bot.handle(update("/start"))
+    assert bot.store.get_flag("parsing", "on") == "on"
+
+
+def test_districts_are_saved(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.handle(update("/set_district Врачар, Звездара"))
+
+    assert bot.store.get_filters().districts == ["Врачар", "Звездара"]
+
+
+def test_stranger_is_rejected(tmp_path, capsys):
+    bot = make_bot(tmp_path, admin=123)
+    bot.handle(update("/status", user=999))
+
+    assert "приватный" in capsys.readouterr().out
+
+
+def test_empty_and_unknown_commands_do_not_crash(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+    bot.handle({"message": {"chat": {"id": 1}, "from": {"id": 123}}})
+    bot.handle(update("/чтото"))
+    assert "Неизвестная" in capsys.readouterr().out
