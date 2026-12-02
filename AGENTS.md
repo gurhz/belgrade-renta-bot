@@ -123,7 +123,7 @@ python -m pytest -q                                  # 34 теста, офлай
 |---|---|---|
 | 0. Аудит площадок | живые запросы, защита, поля, координаты | **готово** |
 | 1. Каркас | модели, SQLite, fetch, normalize, CLI | **готово** |
-| 2. Парсинг | generic + oglasi (проверено), halooglasi через JSON-LD (проверено на рендере), cityexpert/4zida/nekretnine (написаны, живьём не добиты) | **частично** |
+| 2. Парсинг | 4 площадки по HTTP: oglasi (HTML), cityexpert (SSR + API), 4zida (SSR flight), halooglasi (curl_cffi + JSON). `nekretnine` — DataDome, выключен | **готово, проверено живьём** |
 | 3. Дедуп | блокинг, dHash, триграммы, пороги, тесты | **готово** |
 | 4. Склейка | провенанс, конфликты, приоритеты | **готово** |
 | 5. LLM | DeepSeek, JSON, бюджет 1 CNY | **готово, проверено** |
