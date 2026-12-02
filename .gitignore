@@ -3,6 +3,7 @@
 __pycache__/
 *.pyc
 *.log
+logs/
 data/
 .pytest_cache/
 fixtures/cache/
