@@ -198,8 +198,8 @@ def run_cycle(
                 html = fetcher.get(url, force_browser=use_browser or spec.browser)
                 listing = parsers.parse(html, url, name)
                 stats.fetched += 1
-                if listing.raw.get("page_type") == "collection":
-                    log.info("%s: по ссылке страница-список, объявление снято: %s", name, url)
+                if listing.raw.get("page_type") in ("collection", "removed"):
+                    log.info("%s: объявление снято (%s): %s", name, listing.raw.get("page_type"), url)
                     continue
                 if listing.raw.get("daily"):
                     log.info("%s: посуточная аренда, пропуск: %s", name, url)

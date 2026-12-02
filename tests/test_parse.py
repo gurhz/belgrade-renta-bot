@@ -87,3 +87,15 @@ def test_4zida_stale_link_is_collection_page(zida_rendered_html):
     listing = parsers.parse(zida_rendered_html, url, "4zida")
 
     assert listing.raw["page_type"] == "collection"
+
+
+def test_halooglasi_takes_description_from_json(halo_live_html):
+    """Описание берём из JSON: в HTML лежит шаблон «Naslov Mesto - Deo mesta…»."""
+    url = "https://www.halooglasi.com/nekretnine/izdavanje-stanova/komforan-stan-na-petlovom-brdu-za-izdavanje/5425645912090"
+    listing = parsers.parse(halo_live_html, url, "halooglasi")
+
+    assert listing.raw["page_type"] == "listing"
+    assert len(listing.description) > 80
+    assert "Petlovom brdu" in listing.description
+    assert "Humanitarni" not in listing.description
+    assert listing.raw.get("valid_to")

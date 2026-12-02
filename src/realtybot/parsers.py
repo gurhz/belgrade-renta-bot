@@ -13,6 +13,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
@@ -391,9 +392,45 @@ def _attr_number(html: str, key: str) -> float | None:
     return float(match.group(1)) if match else None
 
 
+def _json_string(html: str, key: str) -> str | None:
+    """Достаёт строковое значение по ключу из вложенного JSON, разэкранируя."""
+    match = re.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)"', html)
+    if not match:
+        return None
+    try:
+        return json.loads(f'"{match.group(1)}"')
+    except json.JSONDecodeError:
+        return match.group(1)
+
+
+def _json_string_longest(html: str, key: str) -> str | None:
+    """Самое длинное значение ключа: в HTML несколько JSON-блоков, короткий — из JSON-LD."""
+    values = []
+    for match in re.finditer(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)"', html):
+        try:
+            values.append(json.loads(f'"{match.group(1)}"'))
+        except json.JSONDecodeError:
+            values.append(match.group(1))
+    return max(values, key=len) if values else None
+
+
 def parse_halooglasi(html: str, url: str) -> Listing:
     """Данные лежат в QuidditaEnvironment.CurrentClassified — тянем поля регэкспом по ключам."""
     listing = parse_generic(html, url, "halooglasi")
+
+    description = _json_string_longest(html, "description")
+    if description and len(description) > 60:
+        listing.description = description[:4000]
+
+    valid_to = _json_string(html, "ValidTo")
+    if valid_to:
+        listing.raw["valid_to"] = valid_to
+        try:
+            expires = datetime.fromisoformat(valid_to.replace("Z", "+00:00"))
+            if expires < datetime.now(timezone.utc):
+                listing.raw["page_type"] = "removed"
+        except ValueError:
+            pass
 
     price = _attr_number(html, "cena_d")
     if price:
