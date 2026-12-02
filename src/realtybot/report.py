@@ -29,6 +29,8 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
     if distance is not None:
         suffix = "" if fields.get("geo_precision") == "exact" else " (примерно)"
         lines.append(f"📍 До центра: ~{distance:.1f} км{suffix}")
+    else:
+        lines.append("📍 До центра: —")
 
     location = " · ".join(x for x in [fields.get("opstina"), fields.get("street")] if x)
     if location:
@@ -80,6 +82,6 @@ def format_digest(properties: list[dict], header: str = "Свежие вариа
         price = fields.get("price_eur")
         rooms = ROOMS_LABEL.get(fields.get("rooms"), "?")
         distance = fields.get("distance_km")
-        dist = f" · ~{distance} км" if distance else ""
-        chunks.append(f"• {price:.0f} € · {rooms} · {distance or '?'} км{dist} — {fields.get('title', '')[:60]}")
+        dist = f" · ~{distance} км" if distance else " · — км"
+        chunks.append(f"• {price:.0f} € · {rooms}{dist} — {fields.get('title', '')[:60]}")
     return "\n".join(chunks)
