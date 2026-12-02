@@ -101,7 +101,7 @@ python cli.py budget
 python cli.py llm-check                              # один платный вызов, ~0.002 CNY
 python cli.py dedup-demo                             # синтетическая проверка дедупа
 python cli.py serve                                  # бот, нужен токен
-python -m pytest -q                                  # 30 тестов, офлайн
+python -m pytest -q                                  # 34 теста, офлайн
 ```
 
 `MOCK_LLM=1` в `.env` — пайплайн не ходит в сеть за переводом. Для реального перевода поставить `0`.

@@ -1,10 +1,17 @@
 """Формат карточки. Шаблон согласуется с заказчиком — пока фиксируем рабочий вариант."""
 from __future__ import annotations
 
+import html as _html
+
 from .geo import distance_to_center
 
 ROOMS_LABEL = {0.5: "Гарсоньера", 1.0: "1-комн.", 1.5: "1,5-комн.", 2.0: "2-комн.",
                2.5: "2,5-комн.", 3.0: "3-комн.", 3.5: "3,5-комн.", 4.0: "4-комн.", 5.0: "5-комн."}
+
+
+def _esc(value) -> str:
+    """Telegram с parse_mode=HTML падает на сырых &, < и > — экранируем всё динамическое."""
+    return _html.escape(str(value), quote=False)
 
 
 def _money(value: float | None) -> str:
@@ -18,7 +25,7 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
     rooms_label = ROOMS_LABEL.get(rooms, "комнатность не указана" if rooms is None else f"{rooms} комн.")
 
     lines = [
-        f"🏠 <b>{fields.get('title') or 'Квартира в Белграде'}</b>",
+        f"🏠 <b>{_esc(fields.get('title') or 'Квартира в Белграде')}</b>",
         "",
         f"💶 <b>{_money(fields.get('price_eur'))}/мес</b>",
     ]
@@ -34,7 +41,7 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
 
     location = " · ".join(x for x in [fields.get("opstina"), fields.get("street")] if x)
     if location:
-        lines.append(f"🗺 {location}")
+        lines.append(f"🗺 {_esc(location)}")
 
     details = [rooms_label]
     if fields.get("area_m2"):
@@ -60,15 +67,15 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
     if description:
         if len(description) > max_description:
             description = description[:max_description].rsplit(" ", 1)[0] + "…"
-        lines += ["", description]
+        lines += ["", _esc(description)]
 
     if fields.get("conflicts"):
-        lines += ["", "⚠️ " + "; ".join(fields["conflicts"])]
+        lines += ["", "⚠️ " + _esc("; ".join(fields["conflicts"]))]
 
     if sources:
         lines.append("")
         for src in sources[:4]:
-            lines.append(f"🔗 {src['source']}: {src['url']}")
+            lines.append(f"🔗 {_esc(src['source'])}: {_esc(src['url'])}")
 
     return "\n".join(lines)
 
@@ -83,5 +90,5 @@ def format_digest(properties: list[dict], header: str = "Свежие вариа
         rooms = ROOMS_LABEL.get(fields.get("rooms"), "?")
         distance = fields.get("distance_km")
         dist = f" · ~{distance} км" if distance else " · — км"
-        chunks.append(f"• {price:.0f} € · {rooms}{dist} — {fields.get('title', '')[:60]}")
+        chunks.append(f"• {price:.0f} € · {rooms}{dist} — {_esc(fields.get('title', '')[:60])}")
     return "\n".join(chunks)

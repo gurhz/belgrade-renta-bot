@@ -129,7 +129,7 @@ python -m pytest -q
 Ожидается:
 
 - `БД готова: /opt/realtybot/data/realty.sqlite3`
-- `30 passed` — тесты офлайн, без сети и LLM.
+- `34 passed` — тесты офлайн, без сети и LLM.
 
 ### 2.2. Локальный парсинг
 
@@ -450,9 +450,15 @@ sudo systemctl start realtybot-cycle.timer
 
 ### 4.5. `database is locked`
 
-`serve` и `cycle` пишут в одну БД. При редких командах бота блокировки короткие, но при совпадении возможна ошибка `database is locked`.
+`serve` и `cycle` пишут в одну БД, но `storage.connect` включает WAL и `busy_timeout=15000`, поэтому краткие блокировки пережидаются.
 
-Включить WAL (постоянный режим файла, на остановленных сервисах):
+Проверить режим:
+
+```bash
+sqlite3 data/realty.sqlite3 "PRAGMA journal_mode;"
+```
+
+Команда должна вернуть `wal`. Если вернула `delete` (старая БД, созданная до правки), включите режим на остановленных сервисах:
 
 ```bash
 sudo systemctl stop realtybot-cycle.timer realtybot.service
@@ -461,7 +467,7 @@ sudo systemctl start realtybot.service
 sudo systemctl start realtybot-cycle.timer
 ```
 
-Команда должна вернуть `wal`. Бэкап через `.backup` с WAL работает корректно; обычный `cp` — нет.
+Бэкап через `.backup` с WAL работает корректно; обычный `cp` — нет.
 
 ## 5. Бюджет LLM
 
@@ -710,7 +716,7 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] `timedatectl` — `Europe/Belgrade`.
 - [ ] `.env` существует, права `600`, `TELEGRAM_ADMIN_ID` не `0`.
 - [ ] `python cli.py init` создаёт `/opt/realtybot/data/realty.sqlite3`.
-- [ ] `python -m pytest -q` — `30 passed`.
+- [ ] `python -m pytest -q` — `34 passed`.
 - [ ] `parse` на `fixtures/oglasi_4014974.html` даёт цену 400, площадь 45, комнаты 2, Чукарицу.
 - [ ] `dedup-demo` — лучший дубль `4zida`, оценка около 0.974, спорных 0.
 - [ ] `cycle --sources oglasi --limit 5` — `errors: 0`, есть `fetched`/`parsed`.

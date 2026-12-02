@@ -102,22 +102,23 @@ class Fetcher:
                     args=["--disable-blink-features=AutomationControlled"],
                     proxy={"server": PROXY} if PROXY else None,
                 )
-                ctx = browser.new_context(
-                    user_agent=UA,
-                    locale="sr-RS",
-                    viewport={"width": 1440, "height": 900},
-                )
-                page = ctx.new_page()
-                page.goto(url, wait_until="commit", timeout=45_000)
-                for state in ("domcontentloaded", "networkidle"):
-                    try:
-                        page.wait_for_load_state(state, timeout=15_000 if state == "domcontentloaded" else 8_000)
-                    except Exception:  # noqa: BLE001
-                        pass
-                page.wait_for_timeout(1500)
-                html = page.content()
-                browser.close()
-                return html
+                try:
+                    ctx = browser.new_context(
+                        user_agent=UA,
+                        locale="sr-RS",
+                        viewport={"width": 1440, "height": 900},
+                    )
+                    page = ctx.new_page()
+                    page.goto(url, wait_until="commit", timeout=45_000)
+                    for state in ("domcontentloaded", "networkidle"):
+                        try:
+                            page.wait_for_load_state(state, timeout=15_000 if state == "domcontentloaded" else 8_000)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    page.wait_for_timeout(1500)
+                    return page.content()
+                finally:
+                    browser.close()
         except Exception as exc:  # noqa: BLE001
             raise FetchError(f"browser fetch failed for {url}: {exc}") from exc
 
