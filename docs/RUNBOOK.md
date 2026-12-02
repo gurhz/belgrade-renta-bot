@@ -96,6 +96,7 @@ DEEPSEEK_MODEL=deepseek-chat
 
 TELEGRAM_BOT_TOKEN=123456:AA...
 TELEGRAM_ADMIN_ID=123456789
+TELEGRAM_CHANNEL_ID=-100123456789
 
 MOCK_LLM=0
 PROXY_URL=
@@ -106,6 +107,7 @@ PROXY_URL=
 - `TELEGRAM_ADMIN_ID` — ваш numeric id, не `0`. При `0` бот отвечает любому, кто его найдёт.
 - `TELEGRAM_BOT_TOKEN` — иначе `serve` падает с `TELEGRAM_BOT_TOKEN не задан в .env`.
 - `PROXY_URL` пуст по умолчанию. Заполните, если площадка блокирует IP.
+- `TELEGRAM_CHANNEL_ID` — канал для публикации. Бот должен быть админом с правом «Публикация сообщений». Принимается `@username`, `5749626883` и `-1005749626883`.
 
 `.env` читается при старте процесса. После правки перезапускайте `realtybot.service`; `cycle` подхватит значения при следующем запуске.
 
@@ -129,7 +131,7 @@ python -m pytest -q
 Ожидается:
 
 - `БД готова: /opt/realtybot/data/realty.sqlite3`
-- `60 passed` — тесты офлайн, без сети и LLM.
+- `64 passed` — тесты офлайн, без сети и LLM.
 
 ### 2.2. Локальный парсинг
 
@@ -226,6 +228,32 @@ python cli.py cycle --sources cityexpert --limit 2
 python cli.py cycle --sources nekretnine --limit 1
 ```
 
+### 2.7. Канал
+
+Проверка прав без публикации:
+
+```bash
+python cli.py post-check
+```
+
+Ожидается `канал доступен: -100...` и `бот админ и может публиковать`. Если бот не админ — добавить его в канал с правом «Публикация сообщений».
+
+Первый реальный прогон лучше сделать на одном источнике и одном объявлении:
+
+```bash
+python cli.py cycle --sources oglasi --limit 1 --llm
+```
+
+В статистике должен появиться `"posted": 1`, в канале — альбом с подписью. Если фото не пришли, в логе будет `опубликован текст без фото` — значит Telegram не смог забрать картинки по ссылке и загрузка тоже не прошла.
+
+Отключить публикацию, не останавливая парсинг:
+
+```bash
+python cli.py cycle --sources oglasi --limit 1 --no-post
+```
+
+Или из бота: `/post_off` и `/post_on`.
+
 ## 3. systemd
 
 ### 3.1. Юнит бота
@@ -282,6 +310,8 @@ Nice=10
 `nekretnine` в списке нет: источник отдаёт 403. Добавьте его в `--sources`, когда заработает прокси.
 
 `--llm` в юните нет намеренно: при 1 CNY бюджет закончится быстро. Включайте после проверки расхода, см. раздел 5.
+
+`cycle` публикует новые карточки в канал по умолчанию. Если канал ещё не настроен, добавьте `--no-post` в `ExecStart` и перезапустите таймер.
 
 `--photos` скачивает до 5 фото на объявление. Если площадки начали отдавать 403 или канал узкий, первым делом уберите `--photos` и уменьшите `--limit`.
 
@@ -720,13 +750,15 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] `timedatectl` — `Europe/Belgrade`.
 - [ ] `.env` существует, права `600`, `TELEGRAM_ADMIN_ID` не `0`.
 - [ ] `python cli.py init` создаёт `/opt/realtybot/data/realty.sqlite3`.
-- [ ] `python -m pytest -q` — `60 passed`.
+- [ ] `python -m pytest -q` — `64 passed`.
 - [ ] `parse` на `fixtures/oglasi_4014974.html` даёт цену 400, площадь 45, комнаты 2, Чукарицу.
 - [ ] `dedup-demo` — лучший дубль `4zida`, оценка около 0.974, спорных 0.
 - [ ] `cycle --sources oglasi --limit 5` — `errors: 0`, есть `fetched`/`parsed`.
 - [ ] `report` печатает карточку с ценой, ссылками и русскими подписями.
 - [ ] `budget` — расход не больше 1.0 CNY; после `--llm` появляется запись в `llm_spend`.
 - [ ] `serve` запущен, `/status` отвечает владельцу, посторонний получает «Бот приватный.»
+- [ ] `post-check` подтверждает права бота в канале.
+- [ ] Тестовый `cycle --limit 1` даёт `"posted": 1` и альбом в канале.
 - [ ] `systemctl is-active realtybot.service` — `active`.
 - [ ] `systemctl list-timers` показывает `realtybot-cycle.timer` с ближайшим запуском.
 - [ ] Ручной `systemctl start realtybot-cycle.service` завершается без traceback в журнале.

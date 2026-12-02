@@ -8,6 +8,7 @@ import time
 import httpx
 
 from .config import settings
+from .notify import ChannelPoster
 from .storage import Store
 
 log = logging.getLogger(__name__)
@@ -19,8 +20,9 @@ class Bot:
     def __init__(self, store: Store):
         self.store = store
         self.token = settings.telegram_token
-        self.admin = settings.telegram_admin
+        self.admin = settings.telegram_admin or int(store.get_flag("admin_id", "0") or 0)
         self.offset = 0
+        self.poster = ChannelPoster()
 
     def _call(self, method: str, **params):
         url = API.format(token=self.token, method=method)
@@ -54,6 +56,13 @@ class Bot:
         user_id = (message.get("from") or {}).get("id", 0)
         if not text or not chat_id:
             return
+
+        if not self.admin and user_id:
+            # первый /start привязывает владельца: username для этого не годится
+            self.admin = user_id
+            self.store.set_flag("admin_id", str(user_id))
+            self.send(f"Вы назначены админом (id {user_id}).", chat_id)
+
         if not self._allowed(user_id):
             self.send("Бот приватный.", chat_id)
             return
@@ -76,13 +85,48 @@ class Bot:
             self.send("Парсинг остановлен.", chat_id)
         elif command == "/status":
             state = self.store.get_flag("parsing", "on")
+            posting = self.store.get_flag("posting", "on")
             spent = self.store.total_spend()
+            rooms = ", ".join(str(r) for r in filters.rooms) or "любые"
             self.send(
-                f"Парсинг: {state}\nЦена до: {filters.price_max:.0f} €\n"
+                f"Парсинг: {state}\nПостинг в канал: {posting}\n"
+                f"Канал: {settings.telegram_channel or 'не задан'}\n"
+                f"Цена до: {filters.price_max:.0f} €\n"
                 f"Районы: {', '.join(filters.districts) or 'все'}\n"
+                f"Комнаты: {rooms}\nПлощадь от: {filters.area_min:.0f} м²\n"
                 f"Расход LLM: {spent:.4f} CNY",
                 chat_id,
             )
+        elif command == "/post_on":
+            self.store.set_flag("posting", "on")
+            self.send("Постинг в канал включён.", chat_id)
+        elif command == "/post_off":
+            self.store.set_flag("posting", "off")
+            self.send("Постинг в канал выключен.", chat_id)
+        elif command == "/set_rooms":
+            try:
+                values = [float(x.replace(",", ".")) for x in argument.split(",") if x.strip()]
+                if values == [0.0]:
+                    filters.rooms = []
+                elif not values or any(v <= 0 or v > 10 for v in values):
+                    raise ValueError
+                else:
+                    filters.rooms = values
+                self.store.set_filters(filters)
+                label = ", ".join(str(v) for v in filters.rooms) or "любые"
+                self.send("Комнаты: " + label, chat_id)
+            except ValueError:
+                self.send("Формат: /set_rooms 1,2 или /set_rooms 0 для сброса", chat_id)
+        elif command == "/set_area":
+            try:
+                value = float(argument.replace(",", "."))
+                if not math.isfinite(value) or value < 0:
+                    raise ValueError
+                filters.area_min = value
+                self.store.set_filters(filters)
+                self.send(f"Площадь от {value:.0f} м².", chat_id)
+            except ValueError:
+                self.send("Формат: /set_area 30", chat_id)
         elif command == "/set_price":
             try:
                 value = float(argument.replace(",", "."))
@@ -119,6 +163,12 @@ class Bot:
     def run_forever(self, poll_timeout: int = 30) -> None:
         if not self.token:
             raise RuntimeError("TELEGRAM_BOT_TOKEN не задан в .env")
+        try:
+            chat_id = self.poster.check_rights()
+            log.info("канал доступен: %s", chat_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("канал недоступен: %s", exc)
+            self.send(f"⚠️ Канал недоступен: {exc}")
         log.info("бот запущен")
         while True:
             try:

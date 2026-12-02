@@ -28,6 +28,7 @@ class CycleStats:
     merged_into_existing: int = 0
     borderline: int = 0
     skipped_known: int = 0
+    posted: int = 0
     errors: int = 0
 
 
@@ -186,6 +187,20 @@ def process_listing(
     return "new", pid
 
 
+def publish(store: Store, property_id: int | None, poster) -> bool:
+    """Отправляет карточку в канал. sent=1 ставим только после успеха."""
+    if not poster or not property_id:
+        return False
+    record = store.property(property_id)
+    if not record:
+        return False
+    payload = json.loads(record["payload"])
+    if poster.post(payload.get("fields", {}), payload.get("sources", [])):
+        store.mark_sent(property_id)
+        return True
+    return False
+
+
 def run_cycle(
     store: Store,
     sources: list[str] | None = None,
@@ -194,6 +209,7 @@ def run_cycle(
     use_llm: bool = False,
     use_photos: bool = False,
     dry_run: bool = False,
+    poster=None,
 ) -> tuple[CycleStats, list[dict]]:
     stats = CycleStats()
     if store.get_flag("parsing", "on") == "off":
@@ -206,6 +222,7 @@ def run_cycle(
     geocoder = geo.Geocoder(store.conn)
     pool = store.recent_listings(days=45)
     new_properties: list[dict] = []
+    posting = store.get_flag("posting", "on") == "on"
 
     # после /set_price уже сохранённые объявления должны попасть в отчёт без ожидания суток
     for listing in store.unlinked_listings(limit=100):
@@ -218,6 +235,8 @@ def run_cycle(
                 if record:
                     new_properties.append(json.loads(record["payload"]))
                 stats.new_properties += 1
+                if posting and publish(store, pid, poster):
+                    stats.posted += 1
 
     selected = sources or [name for name, spec in parsers.SITES.items() if spec.enabled]
 
@@ -271,6 +290,8 @@ def run_cycle(
                     record = store.property(pid) if pid else None
                     if record:
                         new_properties.append(json.loads(record["payload"]))
+                    if posting and publish(store, pid, poster):
+                        stats.posted += 1
                 elif status == "borderline":
                     stats.borderline += 1
                 elif status == "merged":

@@ -47,6 +47,7 @@ class Settings:
     deepseek_model: str = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
     telegram_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
     telegram_admin: int = int(os.getenv("TELEGRAM_ADMIN_ID", "0") or 0)
+    telegram_channel: str = os.getenv("TELEGRAM_CHANNEL_ID", "")
     mock_llm: bool = os.getenv("MOCK_LLM", "0") == "1"
     interval_minutes: int = 30
     max_listings_per_site: int = 30

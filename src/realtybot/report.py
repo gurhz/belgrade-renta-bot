@@ -108,3 +108,22 @@ def format_digest(properties: list[dict], header: str = "Свежие вариа
         dist = f" · ~{distance} км" if distance else " · — км"
         chunks.append(f"• {price:.0f} € · {rooms}{dist} — {_esc(fields.get('title', '')[:60])}")
     return "\n".join(chunks)
+
+
+CAPTION_LIMIT = 1024
+
+
+def format_caption(fields: dict, sources: list[dict], limit: int = CAPTION_LIMIT) -> str:
+    """Подпись к альбому: Telegram режет caption на 1024 символах."""
+    base = format_card({**fields, "description": "", "description_ru": ""}, sources)
+    description = str(fields.get("description_ru") or fields.get("description") or "").strip()
+
+    if not description:
+        return base[:limit]
+
+    room = limit - len(base) - 2
+    if room <= 60:
+        return base[:limit]
+
+    trimmed = description if len(description) <= room else description[:room].rsplit(" ", 1)[0] + "…"
+    return f"{base}\n\n{_esc(trimmed)}"[:limit]

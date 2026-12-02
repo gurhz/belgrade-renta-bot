@@ -58,6 +58,13 @@ def cmd_parse(args) -> None:
 def cmd_cycle(args) -> None:
     store = Store(connect())
     sources = [s.strip() for s in args.sources.split(",")] if args.sources else None
+
+    poster = None
+    if not args.no_post:
+        from realtybot.notify import ChannelPoster
+
+        poster = ChannelPoster()
+
     stats, new = run_cycle(
         store,
         sources=sources,
@@ -66,10 +73,20 @@ def cmd_cycle(args) -> None:
         use_llm=args.llm,
         use_photos=args.photos,
         dry_run=args.dry_run,
+        poster=poster,
     )
     print(json.dumps(stats.__dict__, ensure_ascii=False, indent=2))
     if new:
         print(f"новых объектов: {len(new)}")
+
+
+def cmd_post_check(_args) -> None:
+    from realtybot.notify import ChannelPoster
+
+    poster = ChannelPoster()
+    chat_id = poster.check_rights()
+    print(f"канал доступен: {chat_id}")
+    print(f"бот админ и может публиковать")
 
 
 def cmd_report(args) -> None:
@@ -151,7 +168,11 @@ def main() -> None:
     p.add_argument("--llm", action="store_true")
     p.add_argument("--photos", action="store_true")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--no-post", action="store_true", help="не публиковать в канал")
     p.set_defaults(func=cmd_cycle)
+
+    p = sub.add_parser("post-check", help="проверить канал и права бота")
+    p.set_defaults(func=cmd_post_check)
 
     p = sub.add_parser("report")
     p.add_argument("--limit", type=int, default=10)
