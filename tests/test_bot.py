@@ -79,6 +79,19 @@ def test_help_lists_commands(tmp_path, capsys):
     assert "/run" in output
     assert "/set_price" in output
     assert "/post_off" in output
+    assert "/llm_off" in output
+
+
+def test_llm_commands_toggle_flag(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+
+    bot.handle(update("/llm_off"))
+    assert bot.store.get_flag("llm", "on") == "off"
+    assert "выключен" in capsys.readouterr().out
+
+    bot.handle(update("/llm_on"))
+    assert bot.store.get_flag("llm", "on") == "on"
+    assert "включены" in capsys.readouterr().out
 
 
 def test_extract_stats_from_cli_output():

@@ -3,7 +3,7 @@ import json
 
 from realtybot.config import Filters
 from realtybot.models import Listing
-from realtybot.pipeline import process_listing
+from realtybot.pipeline import llm_enabled, process_listing
 from realtybot.storage import Store, connect
 
 
@@ -83,6 +83,17 @@ def test_filter_still_saves_listing(tmp_path):
     assert status == "skipped"
     assert store.conn.execute("SELECT COUNT(*) c FROM listings").fetchone()["c"] == 1
     assert store.conn.execute("SELECT COUNT(*) c FROM properties").fetchone()["c"] == 0
+
+
+def test_llm_switch_is_stored_in_settings(tmp_path):
+    """Перевод выключается из бота: флаг в settings, а не в .env."""
+    store = make_store(tmp_path)
+
+    assert llm_enabled(store) is True
+    store.set_flag("llm", "off")
+    assert llm_enabled(store) is False
+    store.set_flag("llm", "on")
+    assert llm_enabled(store) is True
 
 
 def test_price_range_filter():

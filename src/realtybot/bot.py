@@ -82,6 +82,7 @@ class Bot:
             "/set_area 30 — площадь от, м²\n\n"
             "<b>Публикация</b>\n"
             "/post_on и /post_off — включить и выключить постинг в канал\n"
+            "/llm_on и /llm_off — перевод и извлечение полей через LLM\n"
             "/report — до 5 неотправленных карточек в личку\n"
             "/rep 12 — перепостить карточку с id 12\n\n"
             "Новые подходящие объявления бот сам публикует в канал."
@@ -193,8 +194,10 @@ class Bot:
                 f"{filters.price_min:.0f}–{filters.price_max:.0f} €"
                 if filters.price_min else f"до {filters.price_max:.0f} €"
             )
+            llm_state = "вкл" if self.store.get_flag("llm", "on") == "on" else "выкл"
             self.send(
                 f"Парсинг: {state}\nПостинг в канал: {posting}\n"
+                f"Перевод: {llm_state}\n"
                 f"Автоцикл: каждые {settings.auto_cycle_minutes:g} мин\n"
                 f"Цикл: {'идёт' if cycle_running() else 'нет'}\n"
                 f"Канал: {settings.telegram_channel or 'не задан'}\n"
@@ -210,6 +213,12 @@ class Bot:
         elif command == "/post_off":
             self.store.set_flag("posting", "off")
             self.send("Постинг в канал выключен.", chat_id)
+        elif command == "/llm_on":
+            self.store.set_flag("llm", "on")
+            self.send("Перевод и извлечение полей включены.", chat_id)
+        elif command == "/llm_off":
+            self.store.set_flag("llm", "off")
+            self.send("Перевод выключен: описания будут на сербском, поля из текста не извлекаются.", chat_id)
         elif command in ("/run", "/parse", "/now"):
             if cycle_running():
                 self.send("Цикл уже идёт — дождись окончания.", chat_id)

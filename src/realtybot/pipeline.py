@@ -25,6 +25,11 @@ LOCK_FILE = DATA_DIR / "cycle.lock"
 LOCK_TTL_MINUTES = 30
 
 
+def llm_enabled(store: Store) -> bool:
+    """Перевод можно выключить из бота: флаг в settings, а не в .env."""
+    return store.get_flag("llm", "on") == "on"
+
+
 def cycle_running(max_age_minutes: int = LOCK_TTL_MINUTES) -> bool:
     """Идёт ли цикл прямо сейчас. Свежий замок = идёт, старый = процесс умер."""
     try:
@@ -300,7 +305,7 @@ def _run_cycle(
     filters = store.get_filters()
     bootstrap = store.get_flag("bootstrap_done", "0") == "0"
     # на первом прогоне переводить нечего: эти карточки не пойдут в канал
-    llm = LLMClient(store) if use_llm and not bootstrap else None  # MOCK_LLM=1 — выключатель
+    llm = LLMClient(store) if use_llm and llm_enabled(store) and not bootstrap else None  # MOCK_LLM=1 — выключатель
     fetcher = Fetcher()
     geocoder = geo.Geocoder(store.conn)
     pool = store.recent_listings(days=45)
