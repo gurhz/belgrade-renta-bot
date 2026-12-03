@@ -59,16 +59,17 @@ class Fetcher:
 
     # --- http ---------------------------------------------------------
 
-    def _http(self, url: str) -> tuple[int, str]:
+    def _http(self, url: str, proxy: str | None = None) -> tuple[int, str]:
+        proxy = proxy if proxy is not None else PROXY_URL
         if HAS_CFFI:
-            proxies = {"http": PROXY_URL, "https": PROXY_URL} if PROXY_URL else None
+            proxies = {"http": proxy, "https": proxy} if proxy else None
             resp = _cffi.get(url, headers=HEADERS, impersonate="chrome", timeout=self.timeout, proxies=proxies)
             return resp.status_code, resp.text
-        with httpx.Client(headers=HEADERS, timeout=self.timeout, follow_redirects=True, proxy=PROXY_URL or None) as client:
+        with httpx.Client(headers=HEADERS, timeout=self.timeout, follow_redirects=True, proxy=proxy or None) as client:
             resp = client.get(url)
             return resp.status_code, resp.text
 
-    def get(self, url: str, force_browser: bool = False) -> str:
+    def get(self, url: str, force_browser: bool = False, proxy: str | None = None) -> str:
         cached = self._cache_read(url)
         if cached and not force_browser:
             return cached
@@ -76,7 +77,7 @@ class Fetcher:
         if not force_browser:
             for attempt in range(self.retries + 1):
                 try:
-                    status, text = self._http(url)
+                    status, text = self._http(url, proxy)
                     if status == 200 and len(text) > 1000:
                         self._cache_write(url, text)
                         return text
@@ -85,21 +86,22 @@ class Fetcher:
                     log.warning("http %s failed: %s", url, exc)
                 time.sleep(1.5 * (attempt + 1))
 
-        text = self._browser(url)
+        text = self._browser(url, proxy)
         self._cache_write(url, text)
         return text
 
     # --- browser ------------------------------------------------------
 
-    def _browser(self, url: str) -> str:
+    def _browser(self, url: str, proxy: str | None = None) -> str:
         if not HAS_PLAYWRIGHT:
             raise FetchError("нужен browser-режим, но playwright не установлен")
+        proxy = proxy if proxy is not None else PROXY_URL
         try:
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(
                     headless=True,
                     args=["--disable-blink-features=AutomationControlled"],
-                    proxy={"server": PROXY_URL} if PROXY_URL else None,
+                    proxy={"server": proxy} if proxy else None,
                 )
                 try:
                     ctx = browser.new_context(

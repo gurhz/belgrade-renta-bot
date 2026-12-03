@@ -18,7 +18,7 @@ from .config import DATA_DIR, PROXY_URL, ROOT, settings
 from .journal import PostedJournal
 from .notify import ChannelPoster
 from .pipeline import cycle_running, publish
-from .storage import Store
+from .storage import Store, connect
 
 log = logging.getLogger(__name__)
 
@@ -120,18 +120,23 @@ class Bot:
         self.send(f"Парсинг завершился без статистики:\n<pre>{html.escape(tail)}</pre>", chat_id)
 
     def _scheduler_loop(self) -> None:
-        interval = max(60.0, settings.auto_cycle_minutes * 60)
+        interval = max(10.0, settings.auto_cycle_minutes * 60)
+        # SQLite-соединение нельзя использовать из чужого потока — открываем своё
+        store = Store(connect())
         log.info("планировщик: цикл каждые %.0f мин", interval / 60)
         while True:
             time.sleep(interval)
-            if self.store.get_flag("parsing", "on") == "off":
-                log.info("планировщик: парсинг выключен через /stop")
-                continue
-            if cycle_running():
-                log.info("планировщик: предыдущий цикл ещё идёт")
-                continue
-            log.info("планировщик: внеплановый цикл")
-            self._run_cycle_job(settings.max_listings_per_site, self.admin, quiet=True)
+            try:
+                if store.get_flag("parsing", "on") == "off":
+                    log.info("планировщик: парсинг выключен через /stop")
+                    continue
+                if cycle_running():
+                    log.info("планировщик: предыдущий цикл ещё идёт")
+                    continue
+                log.info("планировщик: внеплановый цикл")
+                self._run_cycle_job(settings.max_listings_per_site, self.admin, quiet=True)
+            except Exception:  # noqa: BLE001
+                log.exception("планировщик: ошибка цикла")
 
     @staticmethod
     def _extract_stats(output: str) -> dict | None:

@@ -338,7 +338,7 @@ def _run_cycle(
         links: list[str] = []
         for search_url in spec.search_urls:
             try:
-                search_html = fetcher.get(search_url, force_browser=use_browser or spec.browser)
+                search_html = fetcher.get(search_url, force_browser=use_browser or spec.browser, proxy=spec.proxy)
                 found = parsers.extract_links(
                     search_html, spec.base, spec.link_re,
                     limit=limit_per_site, must_contain=spec.link_contains,
@@ -360,7 +360,7 @@ def _run_cycle(
                 stats.skipped_known += 1
                 continue
             try:
-                html = fetcher.get(url, force_browser=use_browser or spec.browser)
+                html = fetcher.get(url, force_browser=use_browser or spec.browser, proxy=spec.proxy)
                 listing = parsers.parse(html, url, name)
                 stats.fetched += 1
                 if listing.raw.get("page_type") in ("collection", "removed"):

@@ -20,6 +20,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 from . import normalize as nz
+from .config import NEKRETNINE_PROXY
 from .models import Listing
 
 log = logging.getLogger(__name__)
@@ -144,6 +145,7 @@ class SiteSpec:
     browser: bool
     enabled: bool = True
     link_contains: str = ""
+    proxy: str = ""
 
 
 SITES: dict[str, SiteSpec] = {
@@ -185,7 +187,9 @@ SITES: dict[str, SiteSpec] = {
         search_urls=["https://www.nekretnine.rs/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/oglasi/\d+/?$"),
         browser=True,
-        enabled=False,  # DataDome: 403 на всё, включать только с резидентным прокси
+        # DataDome пускает только с «чистого» IP: включается как только задан NEKRETNINE_PROXY
+        enabled=bool(NEKRETNINE_PROXY),
+        proxy=NEKRETNINE_PROXY,
     ),
     "kupujemprodajem": SiteSpec(
         name="kupujemprodajem",

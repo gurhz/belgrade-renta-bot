@@ -16,6 +16,7 @@ DB_PATH = DATA_DIR / "realty.sqlite3"
 CACHE_DIR = DATA_DIR / "cache"
 
 PROXY_URL = os.getenv("PROXY_URL", "").strip()
+NEKRETNINE_PROXY = os.getenv("NEKRETNINE_PROXY", "").strip()
 
 # Жёсткий лимит на тестовый ключ. Меняется только правкой кода — так задумано.
 LLM_HARD_CAP_CNY = 1.0
