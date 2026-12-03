@@ -107,6 +107,7 @@ PROXY_URL=
 
 ```
 /start
+/help
 /stop
 /status
 /run

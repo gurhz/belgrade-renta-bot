@@ -15,6 +15,8 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "realty.sqlite3"
 CACHE_DIR = DATA_DIR / "cache"
 
+PROXY_URL = os.getenv("PROXY_URL", "").strip()
+
 # Жёсткий лимит на тестовый ключ. Меняется только правкой кода — так задумано.
 LLM_HARD_CAP_CNY = 1.0
 LLM_PRICE_IN_CNY_PER_M = 2.2

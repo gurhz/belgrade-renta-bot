@@ -13,7 +13,7 @@ import time
 
 import httpx
 
-from .config import ROOT, settings
+from .config import PROXY_URL, ROOT, settings
 from .notify import ChannelPoster
 from .pipeline import cycle_running
 from .storage import Store
@@ -33,7 +33,7 @@ class Bot:
 
     def _call(self, method: str, **params):
         url = API.format(token=self.token, method=method)
-        with httpx.Client(timeout=40) as client:
+        with httpx.Client(timeout=40, proxy=PROXY_URL or None) as client:
             resp = client.post(url, json=params)
             resp.raise_for_status()
             data = resp.json()
@@ -55,6 +55,26 @@ class Bot:
 
     def _allowed(self, user_id: int) -> bool:
         return not self.admin or user_id == self.admin
+
+    def _help_text(self) -> str:
+        return (
+            "🤖 <b>BelgradRentaBot</b>\n\n"
+            "<b>Парсинг</b>\n"
+            "/run — внеплановый прогон, до 10 карточек с площадки\n"
+            "/run 20 — то же, до 20\n"
+            "/status — состояние, фильтры, расход LLM\n"
+            "/stop — пауза парсинга\n"
+            "/start — возобновить\n\n"
+            "<b>Фильтры</b>\n"
+            "/set_price 450 — цена до, €\n"
+            "/set_district Врачар,Звездара — районы\n"
+            "/set_rooms 1,2 — комнаты, /set_rooms 0 — сброс\n"
+            "/set_area 30 — площадь от, м²\n\n"
+            "<b>Публикация</b>\n"
+            "/post_on и /post_off — включить и выключить постинг в канал\n"
+            "/report — до 5 неотправленных карточек в личку\n\n"
+            "Новые подходящие объявления бот сам публикует в канал."
+        )
 
     def _run_cycle_job(self, limit: int, chat_id: int) -> None:
         """Цикл запускаем отдельным процессом: sqlite-соединение не потокобезопасно."""
@@ -122,9 +142,11 @@ class Bot:
             self.send(
                 "Бот запущен.\n"
                 f"Фильтр: до {filters.price_max:.0f} €, районы: {', '.join(filters.districts) or 'все'}.\n"
-                "Команды: /status /stop /set_price 450 /set_district Врачар,Звездара /report",
+                "Все команды: /help",
                 chat_id,
             )
+        elif command == "/help":
+            self.send(self._help_text(), chat_id)
         elif command == "/stop":
             self.store.set_flag("parsing", "off")
             self.send("Парсинг остановлен.", chat_id)
@@ -219,7 +241,7 @@ class Bot:
                 if self.send(format_card(payload.get("fields", {}), payload.get("sources", [])), chat_id):
                     self.store.mark_sent(prop["id"])
         else:
-            self.send("Неизвестная команда. /start /stop /status /report", chat_id)
+            self.send("Неизвестная команда. /help — список команд.", chat_id)
 
     def run_forever(self, poll_timeout: int = 30) -> None:
         if not self.token:

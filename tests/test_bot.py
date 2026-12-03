@@ -71,6 +71,16 @@ def test_run_rejects_when_cycle_is_running(tmp_path, monkeypatch, capsys):
     assert "уже идёт" in capsys.readouterr().out
 
 
+def test_help_lists_commands(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+    bot.handle(update("/help"))
+
+    output = capsys.readouterr().out
+    assert "/run" in output
+    assert "/set_price" in output
+    assert "/post_off" in output
+
+
 def test_extract_stats_from_cli_output():
     from realtybot.bot import Bot
 

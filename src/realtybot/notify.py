@@ -9,7 +9,7 @@ import time
 import httpx
 from PIL import Image
 
-from .config import settings
+from .config import PROXY_URL, settings
 from .fetch import fetch_image
 from .report import format_caption
 
@@ -45,7 +45,7 @@ class ChannelPoster:
         return API.format(token=self.token, method=method)
 
     def _call(self, method: str, retry: bool = True, **params):
-        with httpx.Client(timeout=90) as client:
+        with httpx.Client(timeout=90, proxy=PROXY_URL or None) as client:
             resp = client.post(self._url(method), json=params)
             data = resp.json()
 
@@ -62,7 +62,7 @@ class ChannelPoster:
         raise PosterError(f"{method}: {code} {data.get('description')}")
 
     def _call_multipart(self, method: str, data: dict, files: dict):
-        with httpx.Client(timeout=180) as client:
+        with httpx.Client(timeout=180, proxy=PROXY_URL or None) as client:
             resp = client.post(self._url(method), data=data, files=files)
             payload = resp.json()
         if not payload.get("ok"):

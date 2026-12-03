@@ -5,15 +5,14 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 from pathlib import Path
 
 import httpx
 
-log = logging.getLogger(__name__)
+from .config import PROXY_URL
 
-PROXY = os.getenv("PROXY_URL", "").strip()
+log = logging.getLogger(__name__)
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -62,10 +61,10 @@ class Fetcher:
 
     def _http(self, url: str) -> tuple[int, str]:
         if HAS_CFFI:
-            proxies = {"http": PROXY, "https": PROXY} if PROXY else None
+            proxies = {"http": PROXY_URL, "https": PROXY_URL} if PROXY_URL else None
             resp = _cffi.get(url, headers=HEADERS, impersonate="chrome", timeout=self.timeout, proxies=proxies)
             return resp.status_code, resp.text
-        with httpx.Client(headers=HEADERS, timeout=self.timeout, follow_redirects=True, proxy=PROXY or None) as client:
+        with httpx.Client(headers=HEADERS, timeout=self.timeout, follow_redirects=True, proxy=PROXY_URL or None) as client:
             resp = client.get(url)
             return resp.status_code, resp.text
 
@@ -100,7 +99,7 @@ class Fetcher:
                 browser = pw.chromium.launch(
                     headless=True,
                     args=["--disable-blink-features=AutomationControlled"],
-                    proxy={"server": PROXY} if PROXY else None,
+                    proxy={"server": PROXY_URL} if PROXY_URL else None,
                 )
                 try:
                     ctx = browser.new_context(
