@@ -11,7 +11,6 @@ import subprocess
 import sys
 import threading
 import time
-
 import httpx
 
 from .config import DATA_DIR, PROXY_URL, ROOT, settings
@@ -45,13 +44,19 @@ class Bot:
             raise RuntimeError(f"telegram {method}: {data.get('description', data)}")
         return data
 
-    def send(self, text: str, chat_id: int | None = None) -> bool:
+    def send(self, text: str, chat_id: int | None = None, parse_mode: str | None = "HTML") -> bool:
         if not self.token:
             print(text)
             return True
+        params = {
+            "chat_id": chat_id or self.admin,
+            "text": text,
+            "disable_web_page_preview": True,
+        }
+        if parse_mode:
+            params["parse_mode"] = parse_mode
         try:
-            self._call("sendMessage", chat_id=chat_id or self.admin, text=text,
-                       parse_mode="HTML", disable_web_page_preview=True)
+            self._call("sendMessage", **params)
             return True
         except Exception as exc:  # noqa: BLE001
             log.warning("сообщение не отправлено: %s", exc)
@@ -59,6 +64,52 @@ class Bot:
 
     def _allowed(self, user_id: int) -> bool:
         return not self.admin or user_id == self.admin
+
+    def _docs_text(self) -> str:
+        path = ROOT / "docs" / "КАК-РАБОТАЕТ.md"
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except OSError:
+            return "Документация недоступна."
+
+        lines: list[str] = []
+        for line in raw.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                lines.append("")
+                continue
+            if stripped.startswith("|"):
+                if set(stripped) <= set("|-: "):
+                    continue
+                cells = [c.strip().strip("`").replace("**", "") for c in stripped.strip("|").split("|")]
+                cells = [c for c in cells if c]
+                if cells:
+                    lines.append("• " + " — ".join(cells))
+                continue
+            if stripped.startswith("#"):
+                title = stripped.lstrip("#").strip().replace("**", "")
+                lines.append(("" if not lines else "\n") + title.upper())
+                continue
+            line = stripped.replace("**", "").replace("`", "")
+            line = re.sub(r"^[-*]\s+", "• ", line)
+            lines.append(line)
+
+        text = "\n".join(lines)
+        return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+    @staticmethod
+    def _chunks(text: str, limit: int = 3500) -> list[str]:
+        parts: list[str] = []
+        current = ""
+        for block in text.split("\n\n"):
+            if current and len(current) + len(block) + 2 > limit:
+                parts.append(current)
+                current = block
+            else:
+                current = f"{current}\n\n{block}" if current else block
+        if current:
+            parts.append(current)
+        return parts
 
     def _price_label(self, filters) -> str:
         if filters.price_min:
@@ -68,6 +119,7 @@ class Bot:
     def _help_text(self) -> str:
         return (
             "🤖 <b>BelgradRentaBot</b>\n\n"
+            "/docs — как работает бот, простыми словами\n\n"
             "<b>Парсинг</b>\n"
             "/run — внеплановый прогон, до 10 карточек с площадки\n"
             "/run 20 — то же, до 20\n"
@@ -205,6 +257,9 @@ class Bot:
                 "Все команды: /help",
                 chat_id,
             )
+        elif command in ("/docs", "/doc"):
+            for chunk in self._chunks(self._docs_text()):
+                self.send(chunk, chat_id, parse_mode=None)
         elif command == "/help":
             self.send(self._help_text(), chat_id)
         elif command == "/stop":

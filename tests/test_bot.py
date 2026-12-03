@@ -111,6 +111,24 @@ def test_stats_commands_toggle_flag(tmp_path, capsys):
     assert "будет уходить" in capsys.readouterr().out
 
 
+def test_docs_command_sends_plain_guide(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+    bot.handle(update("/docs"))
+
+    output = capsys.readouterr().out
+    assert "ЧТО ДЕЛАЕТ БОТ" in output
+    assert "**" not in output
+    assert "|" not in output
+
+
+def test_docs_chunks_fit_telegram_limit(tmp_path):
+    bot = make_bot(tmp_path)
+    chunks = bot._chunks(bot._docs_text())
+
+    assert chunks
+    assert all(len(chunk) <= 3500 for chunk in chunks)
+
+
 def test_help_lists_stats_commands(tmp_path, capsys):
     bot = make_bot(tmp_path)
     bot.handle(update("/help"))

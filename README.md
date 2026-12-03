@@ -110,6 +110,7 @@ PROXY_URL=
 ```
 /start
 /help
+/docs
 /stop
 /status
 /run
