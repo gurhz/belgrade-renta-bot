@@ -345,3 +345,15 @@ def find_parking(text: str) -> bool | None:
     if re.search(r"\b(parking|garaza|garazno mesto|parking mesto|parking prostor)\b", n):
         return True
     return None
+
+
+def detect_seller(text: str) -> str | None:
+    """Кто сдаёт: собственник или агентство. По маркерам в тексте объявления."""
+    if not text:
+        return None
+    n = norm(text)
+    if re.search(r"\bdirektno od vlasnika\b|\bbez posrednika\b|\bvlasnik\b|\bvlasnica\b", n):
+        return "owner"
+    if re.search(r"\bagenc\w*\b|\bprovizij\w*\b|\breg br\b", n):
+        return "agency"
+    return None

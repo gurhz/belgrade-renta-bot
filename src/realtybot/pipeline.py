@@ -140,7 +140,7 @@ def enrich_with_llm(fields: dict, llm: LLMClient) -> dict:
     if data.get("description_ru"):
         fields["description_ru"] = data["description_ru"]
     for key in ("infostan_eur", "deposit_eur", "min_term_months", "furnished",
-                "pets_allowed", "available_from"):
+                "pets_allowed", "available_from", "seller"):
         if fields.get(key) is None and data.get(key) is not None:
             fields[key] = data[key]
     if fields.get("pets") is None and data.get("pets_allowed") is not None:

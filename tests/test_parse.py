@@ -145,6 +145,7 @@ def test_cityexpert_http_without_browser(cityexpert_live_html):
     assert abs(listing.lon - 20.45992) < 0.0001
     assert listing.infostan_eur == round(15000 / 117, 2)
     assert listing.deposit_eur == 2400.0
+    assert listing.seller == "agency_no_fee"
 
 
 def test_4zida_stale_link_is_collection_page(zida_rendered_html):

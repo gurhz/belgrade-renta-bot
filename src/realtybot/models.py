@@ -27,6 +27,7 @@ class Listing:
 
     phone: str | None = None
     parking: bool | None = None
+    seller: str | None = None          # owner | agency | agency_no_fee
 
     description: str = ""
     photos: list[str] = field(default_factory=list)

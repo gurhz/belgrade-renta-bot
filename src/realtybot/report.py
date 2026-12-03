@@ -15,6 +15,25 @@ def _esc(value) -> str:
     return _html.escape(str(value), quote=False)
 
 
+def _seller_label(seller) -> str:
+    if seller == "agency_no_fee":
+        return "🏢 Агентство (без комиссии для арендатора)"
+    if seller == "agency":
+        return "🏢 Агентство"
+    if seller == "owner":
+        return "👤 Собственник"
+    return "👤 Не указано"
+
+
+def _availability(value) -> str:
+    if not value:
+        return ""
+    low = str(value).strip().lower()
+    if low.startswith("odmah") or "useljiv" in low:
+        return "Сразу"
+    return _esc(str(value).strip())
+
+
 def _date(value) -> str:
     if not value:
         return "—"
@@ -42,7 +61,7 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
     rooms_label = ROOMS_LABEL.get(rooms, "комнатность не указана" if rooms is None else f"{rooms} комн.")
 
     lines = [
-        f"🏠 <b>{_esc(fields.get('title') or 'Квартира в Белграде')}</b>",
+        f"🏠 <b>{_esc(fields.get('title_ru') or fields.get('title') or 'Квартира в Белграде')}</b>",
         "",
         f"💶 <b>{_money(fields.get('price_eur'))}/мес</b>",
     ]
@@ -78,11 +97,11 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
 
     parking = fields.get("parking")
     parking_label = "—" if parking is None else ("да" if parking else "нет")
+    lines.append(_seller_label(fields.get("seller")))
     lines.append(f"📅 Опубликовано: {_date(fields.get('published_at'))}")
     lines.append(f"🅿️ Парковка: {parking_label}")
-    lines.append(f"📞 Телефон: {_esc(fields.get('phone') or '—')}")
 
-    lines.append(f"🧾 Коммуналка: {_money(fields.get('infostan_eur'))}")
+    lines.append(f"🧾 Коммунальные платежи (Инфостан): {_money(fields.get('infostan_eur'))}")
 
     if fields.get("deposit_eur"):
         lines.append(f"🔐 Депозит: {_money(fields['deposit_eur'])}")
@@ -90,10 +109,13 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
         lines.append(f"📅 Срок: от {fields['min_term_months']} мес.")
     if fields.get("furnished") is not None:
         lines.append("🛋 " + ("С мебелью" if fields["furnished"] else "Без мебели"))
-    if fields.get("pets"):
-        lines.append("🐾 Можно с животными")
+
+    pets = fields.get("pets")
+    pets_label = "не указано" if pets is None else ("можно" if pets else "нельзя")
+    lines.append(f"🐾 Животные: {pets_label}")
+
     if fields.get("available_from"):
-        lines.append(f"🔑 Заселение: {fields['available_from']}")
+        lines.append(f"🔑 Заселение: {_availability(fields['available_from'])}")
 
     description = str(fields.get("description_ru") or fields.get("description") or "").strip()
     if description:

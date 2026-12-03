@@ -92,6 +92,14 @@ def test_find_parking():
     assert nz.find_parking("Svetlo, tiho, blizu prevоza") is None
 
 
+def test_detect_seller():
+    assert nz.detect_seller("Izdaje vlasnik, bez posrednika") == "owner"
+    assert nz.detect_seller("Direktno od vlasnika") == "owner"
+    assert nz.detect_seller("Agencijska provizija 50%") == "agency"
+    assert nz.detect_seller("Reg. br. 12345, agencija") == "agency"
+    assert nz.detect_seller("Svetlo i tiho") is None
+
+
 def test_pets_negative_cases():
     assert nz.allows_pets("Dozvoljeni ljubimci: Ne") is False
     assert nz.allows_pets("Ljubimci nisu moguci") is False

@@ -22,7 +22,7 @@ SYSTEM_PROMPT = """Ты обрабатываешь объявления об а�
 Задача: перевести на русский и извлечь поля. Отвечай строго JSON без пояснений.
 
 Поля:
-- title_ru: короткий заголовок, до 70 символов, без эмодзи
+- title_ru: короткий заголовок, до 70 символов, без эмодзи. Переводи, не оставляй сербский.
 - description_ru: 2-4 предложения по существу, без воды и рекламы, до 500 символов
 - infostan_eur: месячные коммунальные (infostan, režije, troškovi, komunalije) в евро, число или null.
   RSD переводи по курсу 117 RSD = 1 EUR. Если написано "по счёту"/"po potrošnji" — null.
@@ -30,7 +30,22 @@ SYSTEM_PROMPT = """Ты обрабатываешь объявления об а�
 - min_term_months: минимальный срок аренды в месяцах, целое или null
 - furnished: true/false/null
 - pets_allowed: true/false/null
-- available_from: "odmah", дата или null
+- available_from: если "odmah", "useljivo" — строка "Сразу"; если дата — дата; иначе null
+- seller: "owner", если сдаёт собственник (vlasnik, bez posrednika, direktno od vlasnika);
+  "agency", если агентство (agencija, provizija, reg. br.); иначе "unknown"
+
+Термины переводи по смыслу, а не по словарю:
+- PVC stolarija — пластиковые окна (стеклопакеты)
+- alu stolarija — алюминиевые стеклопакеты
+- drvena stolarija — деревянные окна
+- CG, centralno grejanje — центральное отопление
+- EG, etažno grejanje — автономное отопление
+- TA peć — теплоаккумуляционная печь (ТА-печь)
+- norveški radijatori — электрические конвекторы (норвежские радиаторы)
+- infostan — коммунальные платежи (Инфостан)
+- odmah useljiv — готово к заселению, свободно сразу
+- kućni ljubimci — домашние животные
+- agencijska provizija — комиссия агентства
 
 Не выдумывай. Если данных нет — null."""
 
@@ -78,6 +93,10 @@ def _normalize(data) -> dict:
     available = data.get("available_from")
     if isinstance(available, str) and available.strip():
         out["available_from"] = available.strip()[:40]
+
+    seller = data.get("seller")
+    if isinstance(seller, str) and seller.strip().lower() in ("owner", "agency", "unknown"):
+        out["seller"] = seller.strip().lower()
 
     return out
 

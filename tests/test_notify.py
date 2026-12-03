@@ -45,23 +45,39 @@ def test_card_shows_dash_for_missing_fields():
     card = format_card({"title": "x", "price_eur": 400}, [])
     assert "📅 Опубликовано: —" in card
     assert "🅿️ Парковка: —" in card
-    assert "📞 Телефон: —" in card
+    assert "Телефон" not in card
+    assert "Животные: не указано" in card
+    assert "👤 Не указано" in card
 
 
-def test_card_shows_phone_parking_and_date():
+def test_card_shows_seller_availability_and_pets():
     card = format_card(
         {
             "price_eur": 400,
             "title": "x",
-            "phone": "0645742512",
             "parking": False,
             "published_at": "2026-11-22T18:13:18+01:00",
+            "seller": "agency_no_fee",
+            "available_from": "Odmah",
         },
         [],
     )
     assert "22.11.2026" in card
     assert "Парковка: нет" in card
-    assert "0645742512" in card
+    assert "Агентство (без комиссии для арендатора)" in card
+    assert "Заселение: Сразу" in card
+    assert "Животные: не указано" in card
+
+
+def test_card_prefers_russian_title():
+    card = format_card({"title": "Stan za izdavanje", "title_ru": "Квартира в аренду", "price_eur": 400}, [])
+    assert "Квартира в аренду" in card
+    assert "Stan za izdavanje" not in card
+
+
+def test_card_uses_infostan_label():
+    card = format_card({"title": "x", "price_eur": 400, "infostan_eur": 86.15}, [])
+    assert "Коммунальные платежи (Инфостан): 86.15 €" in card
 
 
 class FakePoster:

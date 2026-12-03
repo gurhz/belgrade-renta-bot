@@ -335,6 +335,7 @@ def parse_generic(html: str, url: str, source: str) -> Listing:
         pets=nz.allows_pets(search_blob),
         phone=phone,
         parking=nz.find_parking(ad_text),
+        seller=nz.detect_seller(ad_text),
         raw={"page_type": page_type, "daily": nz.is_daily_rental(ad_text)},
     )
 
@@ -432,6 +433,9 @@ def parse_cityexpert(html: str, url: str) -> Listing:
     if parking:
         listing.parking = nz.norm(parking) not in ("nema", "ne", "bez", "nije")
 
+    # CityExpert — собственное агентство, для арендатора без комиссии
+    listing.seller = "agency_no_fee"
+
     for label, field in LABEL_PAIRS.items():
         m = re.search(rf"{label}\s*([0-9][0-9.,]*)\s*(€|EUR|RSD|din|meseci|mesec)?", text, re.I)
         if not m:
@@ -516,6 +520,13 @@ def parse_halooglasi(html: str, url: str) -> Listing:
     extra = re.search(r'"dodatno_ss"\s*:\s*\[(.*?)\]', html, re.S)
     if extra and listing.parking is None:
         listing.parking = nz.find_parking(extra.group(1))
+
+    advertiser = _json_string(html, "oglasivac_nekretnine_s")
+    if advertiser:
+        if "agencij" in nz.norm(advertiser):
+            listing.seller = "agency"
+        elif "vlasnik" in nz.norm(advertiser):
+            listing.seller = "owner"
 
     price = _attr_number(html, "cena_d")
     if price:

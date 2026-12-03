@@ -70,7 +70,7 @@ def merge(listings: list[Listing]) -> MergedProperty:
 
     for field in ("lat", "lon", "geo_precision", "street", "opstina", "floor",
                   "infostan_eur", "deposit_eur", "min_term_months", "furnished",
-                  "pets", "available_from", "published_at", "phone", "parking"):
+                  "pets", "available_from", "published_at", "phone", "parking", "seller"):
         value, source = _pick(listings, field)
         fields[field] = value
         if source:
