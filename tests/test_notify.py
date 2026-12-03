@@ -1,3 +1,4 @@
+from realtybot.notify import photo_urls
 from realtybot.pipeline import publish
 from realtybot.report import format_caption
 from realtybot.storage import Store, connect
@@ -19,6 +20,27 @@ def test_caption_without_description():
     assert "300 €" in caption
 
 
+def test_photo_urls_keep_avif_and_webp():
+    """cityexpert отдаёт .avif (внутри JPEG), 4zida — .webp. Раньше они отсекались."""
+    fields = {"photos": [
+        "https://img.cityexpert.rs/a.avif",
+        "https://resizer2.4zida.rs/b.webp",
+        "https://media.oglasi.rs/c.jpg",
+        "ftp://bad/d.jpg",
+        "not-a-url",
+    ]}
+    urls = photo_urls(fields)
+
+    assert len(urls) == 3
+    assert urls[0].endswith(".avif")
+    assert urls[1].endswith(".webp")
+
+
+def test_photo_urls_cap_at_ten():
+    fields = {"photos": [f"https://x/{i}.jpg" for i in range(20)]}
+    assert len(photo_urls(fields)) == 10
+
+
 class FakePoster:
     def __init__(self, ok: bool):
         self.ok = ok
@@ -29,21 +51,73 @@ class FakePoster:
         return self.ok
 
 
-def test_publish_marks_sent_only_on_success(tmp_path):
+class FakeJournal:
+    def __init__(self, known: bool):
+        self.known = known
+        self.added: list[str] = []
+
+    def contains(self, keys) -> bool:
+        return self.known
+
+    def add(self, keys) -> None:
+        self.added.extend(keys)
+
+
+def make_property(store: Store, title: str = "x") -> int:
+    return store.create_property(
+        {"fields": {"title": title}, "sources": [{"source": "oglasi", "source_id": "1", "url": "u"}]},
+        400, 1.0,
+    )
+
+
+def test_publish_marks_sent_on_success(tmp_path):
     store = Store(connect(tmp_path / "pub.sqlite3"))
 
-    ok_id = store.create_property({"fields": {"title": "ok"}, "sources": []}, 400, 1.0)
-    assert publish(store, ok_id, FakePoster(True)) is True
+    ok_id = make_property(store, "ok")
+    assert publish(store, ok_id, FakePoster(True)) == "posted"
     assert store.property(ok_id)["sent"] == 1
 
-    bad_id = store.create_property({"fields": {"title": "bad"}, "sources": []}, 400, 1.0)
-    assert publish(store, bad_id, FakePoster(False)) is False
+    bad_id = make_property(store, "bad")
+    assert publish(store, bad_id, FakePoster(False)) == "failed"
     assert store.property(bad_id)["sent"] == 0
 
 
-def test_publish_without_poster_is_noop(tmp_path):
+def test_publish_skips_already_posted(tmp_path):
     store = Store(connect(tmp_path / "pub2.sqlite3"))
-    pid = store.create_property({"fields": {"title": "x"}, "sources": []}, 400, 1.0)
+    journal = FakeJournal(known=True)
+    poster = FakePoster(True)
 
-    assert publish(store, pid, None) is False
+    pid = make_property(store)
+
+    assert publish(store, pid, poster, journal) == "skipped"
+    assert poster.calls == 0
+    assert store.property(pid)["sent"] == 1
+
+
+def test_publish_writes_journal_after_success(tmp_path):
+    store = Store(connect(tmp_path / "pub3.sqlite3"))
+    journal = FakeJournal(known=False)
+
+    pid = make_property(store)
+    assert publish(store, pid, FakePoster(True), journal) == "posted"
+    assert journal.added == ["oglasi:1"]
+
+
+def test_publish_force_ignores_journal(tmp_path):
+    """/rep должен уметь перепостить карточку, которую журнал считает опубликованной."""
+    store = Store(connect(tmp_path / "pub5.sqlite3"))
+    journal = FakeJournal(known=True)
+    poster = FakePoster(True)
+
+    pid = make_property(store)
+    assert publish(store, pid, poster, journal, force=True) == "posted"
+    assert poster.calls == 1
+    assert journal.added == ["oglasi:1"]
+
+
+def test_publish_without_poster_is_noop(tmp_path):
+    store = Store(connect(tmp_path / "pub4.sqlite3"))
+    pid = make_property(store)
+
+    assert publish(store, pid, None) == "failed"
     assert store.property(pid)["sent"] == 0

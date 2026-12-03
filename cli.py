@@ -70,7 +70,7 @@ def cmd_cycle(args) -> None:
         sources=sources,
         limit_per_site=args.limit,
         use_browser=args.browser,
-        use_llm=args.llm,
+        use_llm=not args.no_llm,
         use_photos=args.photos,
         dry_run=args.dry_run,
         poster=poster,
@@ -165,10 +165,10 @@ def main() -> None:
     p.add_argument("--sources", default=None, help="oglasi,4zida,...")
     p.add_argument("--limit", type=int, default=10)
     p.add_argument("--browser", action="store_true")
-    p.add_argument("--llm", action="store_true")
     p.add_argument("--photos", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--no-post", action="store_true", help="не публиковать в канал")
+    p.add_argument("--no-llm", action="store_true", help="без перевода и извлечения полей")
     p.set_defaults(func=cmd_cycle)
 
     p = sub.add_parser("post-check", help="проверить канал и права бота")

@@ -33,6 +33,14 @@ def _to_jpeg(data: bytes, max_side: int = 1280) -> bytes:
     return buffer.getvalue()
 
 
+def photo_urls(fields: dict, limit: int = MAX_PHOTOS) -> list[str]:
+    """Берём все http-ссылки: расширение врёт (cityexpert отдаёт .avif с JPEG внутри)."""
+    return [
+        url for url in (fields.get("photos") or [])
+        if isinstance(url, str) and url.lower().startswith("http")
+    ][:limit]
+
+
 class ChannelPoster:
     def __init__(self, token: str | None = None, channel_id: str | None = None):
         self.token = token if token is not None else settings.telegram_token
@@ -107,10 +115,9 @@ class ChannelPoster:
             return False
 
         caption = format_caption(fields, sources)
-        photos = [
-            url for url in (fields.get("photos") or [])
-            if url.lower().split("?")[0].endswith((".jpg", ".jpeg", ".png"))
-        ][:MAX_PHOTOS]
+        # не фильтруем по расширению: cityexpert отдаёт .avif с JPEG внутри,
+        # 4zida — .webp; Telegram разберётся по содержимому, а при отказе сработает загрузка
+        photos = photo_urls(fields)
 
         if photos:
             try:

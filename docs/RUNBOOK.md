@@ -131,7 +131,7 @@ python -m pytest -q
 Ожидается:
 
 - `БД готова: /opt/realtybot/data/realty.sqlite3`
-- `70 passed` — тесты офлайн, без сети и LLM.
+- `83 passed` — тесты офлайн, без сети и LLM.
 
 ### 2.2. Локальный парсинг
 
@@ -241,7 +241,7 @@ python cli.py post-check
 Первый реальный прогон лучше сделать на одном источнике и одном объявлении:
 
 ```bash
-python cli.py cycle --sources oglasi --limit 1 --llm
+python cli.py cycle --sources oglasi --limit 1
 ```
 
 В статистике должен появиться `"posted": 1`, в канале — альбом с подписью. Если фото не пришли, в логе будет `опубликован текст без фото` — значит Telegram не смог забрать картинки по ссылке и загрузка тоже не прошла.
@@ -311,7 +311,7 @@ Nice=10
 
 `nekretnine` в списке нет: источник отдаёт 403. Добавьте его в `--sources`, когда заработает прокси.
 
-`--llm` в юните нет намеренно: при 1 CNY бюджет закончится быстро. Включайте после проверки расхода, см. раздел 5.
+Перевод включён по умолчанию. При 1 CNY бюджет закончится быстро — проверяйте расход в разделе 5, а `--no-llm` отключает перевод.
 
 `cycle` публикует новые карточки в канал по умолчанию. Если канал ещё не настроен, добавьте `--no-post` в `ExecStart` и перезапустите таймер.
 
@@ -550,7 +550,7 @@ WARNING realtybot.pipeline: лимит 1.0 CNY исчерпан: потраче�
 
 Действия:
 
-1. Уберите `--llm` из `ExecStart` в `/etc/systemd/system/realtybot-cycle.service`.
+1. Добавьте `--no-llm` в `ExecStart` в `/etc/systemd/system/realtybot-cycle.service`.
 2. `sudo systemctl daemon-reload`
 3. `sudo systemctl restart realtybot-cycle.timer`
 
@@ -699,7 +699,7 @@ sudo systemctl restart realtybot.service
 
 ```bash
 sudo -u realtybot -H bash -c \
-  'cd /opt/realtybot && .venv/bin/python cli.py -v cycle --sources oglasi --limit 1 --llm'
+  'cd /opt/realtybot && .venv/bin/python cli.py -v cycle --sources oglasi --limit 1'
 ```
 
 Проверить, что расход не изменился:
@@ -723,7 +723,7 @@ sudo -u realtybot sed -i 's/^MOCK_LLM=.*/MOCK_LLM=0/' /opt/realtybot/.env
 sudo systemctl restart realtybot.service
 ```
 
-Если задача — не тратить деньги вообще, надёжнее убрать `--llm` из юнита: mock оставляет цикл с теми же проходами, но без перевода.
+Если задача — не тратить деньги вообще, надёжнее добавить `--no-llm` в юнит: mock оставляет цикл с теми же проходами, но без перевода.
 
 ## 9. Обновление кода
 
@@ -752,12 +752,12 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] `timedatectl` — `Europe/Belgrade`.
 - [ ] `.env` существует, права `600`, `TELEGRAM_ADMIN_ID` не `0`.
 - [ ] `python cli.py init` создаёт `/opt/realtybot/data/realty.sqlite3`.
-- [ ] `python -m pytest -q` — `70 passed`.
+- [ ] `python -m pytest -q` — `83 passed`.
 - [ ] `parse` на `fixtures/oglasi_4014974.html` даёт цену 400, площадь 45, комнаты 2, Чукарицу.
 - [ ] `dedup-demo` — лучший дубль `4zida`, оценка около 0.974, спорных 0.
 - [ ] `cycle --sources oglasi --limit 5` — `errors: 0`, есть `fetched`/`parsed`.
 - [ ] `report` печатает карточку с ценой, ссылками и русскими подписями.
-- [ ] `budget` — расход не больше 1.0 CNY; после `--llm` появляется запись в `llm_spend`.
+- [ ] `budget` — расход не больше 1.0 CNY; после первого поста появляется запись в `llm_spend`.
 - [ ] `serve` запущен, `/status` отвечает владельцу, посторонний получает «Бот приватный.»
 - [ ] `post-check` подтверждает права бота в канале.
 - [ ] Тестовый `cycle --limit 1` даёт `"posted": 1` и альбом в канале.

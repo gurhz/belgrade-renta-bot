@@ -60,6 +60,7 @@ cli.py
         ├── llm                  DeepSeek + бюджет
         ├── report               карточка на русском
         ├── notify               публикация в канал: альбом + подпись
+        ├── journal              posted.jsonl: что уже ушло в канал, переживает сброс БД
         └── storage              SQLite: listings / properties / settings / llm_spend
 ```
 
@@ -104,22 +105,22 @@ python cli.py init                                  # создать БД
 python cli.py parse fixtures/oglasi_4014974.html --source oglasi
 python cli.py parse <url> --source cityexpert --browser
 python cli.py cycle --sources oglasi --limit 5       # один проход
-python cli.py cycle --sources oglasi --photos --llm  # с хешами фото и переводом
+python cli.py cycle --sources oglasi --photos        # с хешами фото (перевод включён)
 python cli.py report --limit 5 [--mark-sent]
 python cli.py budget
 python cli.py llm-check                              # один платный вызов, ~0.002 CNY
 python cli.py dedup-demo                             # синтетическая проверка дедупа
 python cli.py serve                                  # бот, нужен токен
-python -m pytest -q                                  # 70 тестов, офлайн
+python -m pytest -q                                  # 83 теста, офлайн
 ```
 
-`MOCK_LLM=1` в `.env` — пайплайн не ходит в сеть за переводом. Для реального перевода поставить `0`.
+Перевод включён по умолчанию; `--no-llm` отключает его на прогон. `MOCK_LLM=1` в `.env` — аварийный выключатель: LLM не вызывается даже с включённым переводом.
 
 ## 7. Конфиг
 
 `.env`: `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_ID`, `MOCK_LLM`, `PROXY_URL`.
 
-Бюджет LLM: `LLM_HARD_CAP_CNY = 1.0`, цены `2.2 / 8.6` CNY за 1 млн токенов (с запасом). Расход пишется в `llm_spend`, проверяется до вызова и после. Счётчик живёт в БД: удаление `data/` его сбрасывает, поэтому для продакшена лимит дублируется балансом ключа на стороне DeepSeek.
+Бюджет LLM: `LLM_HARD_CAP_CNY = 1.0`, цены `2.2 / 8.6` CNY за 1 млн токенов (с запасом). Расход пишется в `llm_spend`, проверяется до вызова и после. Счётчик живёт в БД: удаление `data/` его сбрасывает, поэтому для продакшена лимит дублируется балансом ключа на стороне DeepSeek. Журнал публикаций (`data/posted.jsonl`) лежит рядом и SQLite-сброс переживает.
 
 ## 8. План и статус
 
@@ -146,6 +147,8 @@ python -m pytest -q                                  # 70 тестов, офла
 - **Kommunалка не выдумывается.** Нет поля и нет упоминания — «не указано».
 - **Две выдачи вместо одной.** Сортировка только по цене даёт вечно те же дешёвые объявления, только по дате — пропускает активный сток. Берём обе.
 - **Посуточная аренда отсекается** по маркерам `na dan` / `dnevno` / `per day`: 40 € за ночь — это не 40 €/мес.
+- **Перевод — часть публикации, а не опция.** Без него в канал уходит сербский текст, поэтому LLM включён по умолчанию, а `--no-llm` — исключение.
+- **Журнал публикаций вне БД.** `data/posted.jsonl` защищает от повторного поста после пересоздания SQLite. Первый цикл после `init` — bootstrap: наполняет базу, не переводит и не публикует.
 
 ## 10. Риски
 

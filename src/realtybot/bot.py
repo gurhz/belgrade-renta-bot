@@ -13,9 +13,10 @@ import time
 
 import httpx
 
-from .config import PROXY_URL, ROOT, settings
+from .config import DATA_DIR, PROXY_URL, ROOT, settings
+from .journal import PostedJournal
 from .notify import ChannelPoster
-from .pipeline import cycle_running
+from .pipeline import cycle_running, publish
 from .storage import Store
 
 log = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ class Bot:
         self.admin = settings.telegram_admin or int(store.get_flag("admin_id", "0") or 0)
         self.offset = 0
         self.poster = ChannelPoster()
+        self.journal = PostedJournal(DATA_DIR / "posted.jsonl")
 
     def _call(self, method: str, **params):
         url = API.format(token=self.token, method=method)
@@ -228,6 +230,19 @@ class Bot:
             filters.districts = districts
             self.store.set_filters(filters)
             self.send("Районы: " + ", ".join(filters.districts), chat_id)
+        elif command == "/rep":
+            try:
+                property_id = int(argument)
+            except ValueError:
+                self.send("Формат: /rep 12 — id карточки из /report", chat_id)
+                return
+            result = publish(self.store, property_id, self.poster, self.journal, force=True)
+            if result == "posted":
+                self.send(f"Карточка {property_id} отправлена в канал.", chat_id)
+            elif result == "skipped":
+                self.send(f"Карточка {property_id} уже публиковалась.", chat_id)
+            else:
+                self.send(f"Не получилось отправить {property_id}. Смотри лог.", chat_id)
         elif command == "/report":
             from .report import format_card
             import json

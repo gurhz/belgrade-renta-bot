@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from . import dedup, geo, parsers
 from .config import DATA_DIR
 from .fetch import FetchError, Fetcher, fetch_image
+from .journal import PostedJournal
 from .llm import BudgetExceeded, LLMClient
 from .merge import merge
 from .models import Listing
@@ -64,6 +65,7 @@ class CycleStats:
     borderline: int = 0
     skipped_known: int = 0
     posted: int = 0
+    skipped_posted: int = 0
     errors: int = 0
 
 
@@ -222,18 +224,28 @@ def process_listing(
     return "new", pid
 
 
-def publish(store: Store, property_id: int | None, poster) -> bool:
-    """Отправляет карточку в канал. sent=1 ставим только после успеха."""
+def publish(store: Store, property_id: int | None, poster, journal=None, force: bool = False) -> str:
+    """Отправляет карточку в канал. 'posted' | 'skipped' (уже было) | 'failed'."""
     if not poster or not property_id:
-        return False
+        return "failed"
     record = store.property(property_id)
     if not record:
-        return False
+        return "failed"
     payload = json.loads(record["payload"])
-    if poster.post(payload.get("fields", {}), payload.get("sources", [])):
+    sources = payload.get("sources", [])
+    keys = [f"{s.get('source')}:{s.get('source_id')}" for s in sources if s.get("source_id")]
+
+    if journal is not None and keys and not force and journal.contains(keys):
         store.mark_sent(property_id)
-        return True
-    return False
+        log.info("уже публиковалось, пропуск: %s", ", ".join(keys))
+        return "skipped"
+
+    if poster.post(payload.get("fields", {}), sources):
+        store.mark_sent(property_id)
+        if journal is not None and keys:
+            journal.add(keys)
+        return "posted"
+    return "failed"
 
 
 def run_cycle(
@@ -245,11 +257,14 @@ def run_cycle(
     use_photos: bool = False,
     dry_run: bool = False,
     poster=None,
+    journal=None,
 ) -> tuple[CycleStats, list[dict]]:
     """Внешняя обёртка: не даёт двум циклам (таймер и /run) работать одновременно."""
     if not acquire_lock():
         log.warning("цикл уже выполняется, пропуск")
         return CycleStats(), []
+    if journal is None:
+        journal = PostedJournal(DATA_DIR / "posted.jsonl")
     try:
         return _run_cycle(
             store,
@@ -260,6 +275,7 @@ def run_cycle(
             use_photos=use_photos,
             dry_run=dry_run,
             poster=poster,
+            journal=journal,
         )
     finally:
         release_lock()
@@ -274,6 +290,7 @@ def _run_cycle(
     use_photos: bool = False,
     dry_run: bool = False,
     poster=None,
+    journal=None,
 ) -> tuple[CycleStats, list[dict]]:
     stats = CycleStats()
     if store.get_flag("parsing", "on") == "off":
@@ -281,12 +298,16 @@ def _run_cycle(
         return stats, []
 
     filters = store.get_filters()
-    llm = LLMClient(store) if use_llm else None  # MOCK_LLM=1 в .env — аварийный выключатель
+    bootstrap = store.get_flag("bootstrap_done", "0") == "0"
+    # на первом прогоне переводить нечего: эти карточки не пойдут в канал
+    llm = LLMClient(store) if use_llm and not bootstrap else None  # MOCK_LLM=1 — выключатель
     fetcher = Fetcher()
     geocoder = geo.Geocoder(store.conn)
     pool = store.recent_listings(days=45)
     new_properties: list[dict] = []
-    posting = store.get_flag("posting", "on") == "on"
+    posting = store.get_flag("posting", "on") == "on" and not bootstrap
+    if bootstrap:
+        log.info("первый цикл: наполняем базу без публикации в канал")
 
     # после /set_price уже сохранённые объявления должны попасть в отчёт без ожидания суток
     for listing in store.unlinked_listings(limit=100):
@@ -299,8 +320,12 @@ def _run_cycle(
                 if record:
                     new_properties.append(json.loads(record["payload"]))
                 stats.new_properties += 1
-                if posting and publish(store, pid, poster):
-                    stats.posted += 1
+                if posting:
+                    result = publish(store, pid, poster, journal)
+                    if result == "posted":
+                        stats.posted += 1
+                    elif result == "skipped":
+                        stats.skipped_posted += 1
 
     selected = sources or [name for name, spec in parsers.SITES.items() if spec.enabled]
 
@@ -354,8 +379,12 @@ def _run_cycle(
                     record = store.property(pid) if pid else None
                     if record:
                         new_properties.append(json.loads(record["payload"]))
-                    if posting and publish(store, pid, poster):
-                        stats.posted += 1
+                    if posting:
+                        result = publish(store, pid, poster, journal)
+                        if result == "posted":
+                            stats.posted += 1
+                        elif result == "skipped":
+                            stats.skipped_posted += 1
                 elif status == "borderline":
                     stats.borderline += 1
                 elif status == "merged":
@@ -371,5 +400,19 @@ def _run_cycle(
         for prop in new_properties:
             fields = prop.get("fields", {})
             log.info("\n%s", format_card(fields, prop.get("sources", [])))
+
+    if bootstrap:
+        # старый сток не публикуем никогда: он уже не «новый»
+        for prop in store.pending_properties(limit=1000):
+            payload = json.loads(prop["payload"])
+            keys = [
+                f"{s.get('source')}:{s.get('source_id')}"
+                for s in payload.get("sources", []) if s.get("source_id")
+            ]
+            if journal is not None and keys:
+                journal.add(keys)
+            store.mark_sent(prop["id"])
+        store.set_flag("bootstrap_done", "1")
+        log.info("первый цикл завершён: карточек в базе %s, публикация начнётся со следующего", len(new_properties))
 
     return stats, new_properties
