@@ -336,12 +336,16 @@ def _run_cycle(
             continue
 
         links: list[str] = []
+        site_limit = min(limit_per_site, spec.max_items) if spec.max_items else limit_per_site
         for search_url in spec.search_urls:
             try:
-                search_html = fetcher.get(search_url, force_browser=use_browser or spec.browser, proxy=spec.proxy)
+                search_html = fetcher.get(
+                    search_url, force_browser=use_browser or spec.browser,
+                    proxy=spec.proxy, headless=spec.headless, profile=spec.profile,
+                )
                 found = parsers.extract_links(
                     search_html, spec.base, spec.link_re,
-                    limit=limit_per_site, must_contain=spec.link_contains,
+                    limit=site_limit, must_contain=spec.link_contains,
                 )
                 links.extend(found)
                 log.info("%s: %s ссылок с %s", name, len(found), search_url)
@@ -360,7 +364,10 @@ def _run_cycle(
                 stats.skipped_known += 1
                 continue
             try:
-                html = fetcher.get(url, force_browser=use_browser or spec.browser, proxy=spec.proxy)
+                html = fetcher.get(
+                    url, force_browser=use_browser or spec.browser,
+                    proxy=spec.proxy, headless=spec.headless, profile=spec.profile,
+                )
                 listing = parsers.parse(html, url, name)
                 stats.fetched += 1
                 if listing.raw.get("page_type") in ("collection", "removed"):

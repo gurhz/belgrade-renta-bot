@@ -49,6 +49,12 @@ _PRICE_RE = re.compile(
 )
 
 
+_PRICE_PREFIX_RE = re.compile(
+    r"(?:€|eur)\s*(\d{1,3}(?:[.\s]\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)",
+    re.IGNORECASE,
+)
+
+
 def find_price(text: str) -> tuple[float | None, str]:
     """Первая цена в тексте. Возвращает (евро, валюта_в_источнике)."""
     if not text:
@@ -62,6 +68,13 @@ def find_price(text: str) -> tuple[float | None, str]:
         if cur in ("rsd", "din", "dinara"):
             return round(value / RSD_PER_EUR, 2), "RSD"
         return value, "EUR"
+
+    # «€ 3.600/mesec» — валюта перед числом, так пишет nekretnine
+    for m in _PRICE_PREFIX_RE.finditer(text):
+        try:
+            return to_number(m.group(1)), "EUR"
+        except ValueError:
+            continue
     return None, ""
 
 

@@ -146,6 +146,9 @@ class SiteSpec:
     enabled: bool = True
     link_contains: str = ""
     proxy: str = ""
+    headless: bool = True
+    profile: str = ""
+    max_items: int = 0
 
 
 SITES: dict[str, SiteSpec] = {
@@ -187,9 +190,11 @@ SITES: dict[str, SiteSpec] = {
         search_urls=["https://www.nekretnine.rs/izdavanje-stanova/beograd"],
         link_re=re.compile(r"^/oglasi/\d+/?$"),
         browser=True,
-        # DataDome пускает только с «чистого» IP: включается как только задан NEKRETNINE_PROXY
-        enabled=bool(NEKRETNINE_PROXY),
+        # DataDome пускает только реальный Chrome с окном и живым профилем
+        headless=False,
+        profile="data/chrome-nekretnine",
         proxy=NEKRETNINE_PROXY,
+        max_items=5,  # каждое объявление — отдельное окно Chrome
     ),
     "kupujemprodajem": SiteSpec(
         name="kupujemprodajem",
@@ -199,6 +204,7 @@ SITES: dict[str, SiteSpec] = {
         link_re=re.compile(r"^/nekretnine-izdavanje/.+/oglas/\d+$"),
         browser=True,  # API требует подпись x-kp-signature, без браузера не выходит
         link_contains="beograd",
+        max_items=10,
     ),
 }
 
@@ -591,6 +597,28 @@ def parse_kp(html: str, url: str) -> Listing:
     return listing
 
 
+def parse_nekretnine(html: str, url: str) -> Listing:
+    listing = parse_generic(html, url, "nekretnine")
+    soup = soup_of(html)
+
+    price_node = soup.find(class_=re.compile("Price_price"))
+    if price_node:
+        price, _ = nz.find_price(price_node.get_text(" ", strip=True))
+        if price:
+            listing.price_eur = price
+
+    text = visible_text(soup)
+    published = re.search(r"Objavljeno[^0-9]{0,12}(\d{2}\.\d{2}\.\d{4})", text)
+    if published:
+        day, month, year = published.group(1).split(".")
+        listing.published_at = f"{year}-{month}-{day}"
+
+    if listing.parking is None:
+        listing.parking = nz.find_parking(text[:4000])
+
+    return listing
+
+
 def parse_4zida(html: str, url: str) -> Listing:
     listing = parse_generic(html, url, "4zida")
 
@@ -629,6 +657,7 @@ PARSERS = {
     "halooglasi": parse_halooglasi,
     "4zida": parse_4zida,
     "kupujemprodajem": parse_kp,
+    "nekretnine": parse_nekretnine,
 }
 
 

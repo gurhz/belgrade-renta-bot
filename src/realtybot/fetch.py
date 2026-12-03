@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 
-from .config import PROXY_URL
+from .config import PROXY_URL, ROOT
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +69,8 @@ class Fetcher:
             resp = client.get(url)
             return resp.status_code, resp.text
 
-    def get(self, url: str, force_browser: bool = False, proxy: str | None = None) -> str:
+    def get(self, url: str, force_browser: bool = False, proxy: str | None = None,
+            headless: bool = True, profile: str = "") -> str:
         cached = self._cache_read(url)
         if cached and not force_browser:
             return cached
@@ -86,38 +87,59 @@ class Fetcher:
                     log.warning("http %s failed: %s", url, exc)
                 time.sleep(1.5 * (attempt + 1))
 
-        text = self._browser(url, proxy)
+        text = self._browser(url, proxy, headless, profile)
         self._cache_write(url, text)
         return text
 
     # --- browser ------------------------------------------------------
 
-    def _browser(self, url: str, proxy: str | None = None) -> str:
+    def _navigate(self, page, url: str) -> str:
+        page.goto(url, wait_until="commit", timeout=45_000)
+        for state in ("domcontentloaded", "networkidle"):
+            try:
+                page.wait_for_load_state(state, timeout=15_000 if state == "domcontentloaded" else 8_000)
+            except Exception:  # noqa: BLE001
+                pass
+        page.wait_for_timeout(1500)
+        return page.content()
+
+    def _browser(self, url: str, proxy: str | None = None,
+                 headless: bool = True, profile: str = "") -> str:
         if not HAS_PLAYWRIGHT:
             raise FetchError("нужен browser-режим, но playwright не установлен")
         proxy = proxy if proxy is not None else PROXY_URL
+        proxy_cfg = {"server": proxy} if proxy else None
+        args = ["--disable-blink-features=AutomationControlled"]
         try:
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(
-                    headless=True,
-                    args=["--disable-blink-features=AutomationControlled"],
-                    proxy={"server": proxy} if proxy else None,
-                )
+                if profile:
+                    path = Path(profile)
+                    if not path.is_absolute():
+                        path = ROOT / path
+                    path.mkdir(parents=True, exist_ok=True)
+                    context = pw.chromium.launch_persistent_context(
+                        str(path),
+                        channel="chrome",
+                        headless=headless,
+                        proxy=proxy_cfg,
+                        user_agent=UA,
+                        locale="sr-RS",
+                        viewport={"width": 1280, "height": 800},
+                        args=args + ["--window-position=-32000,-32000"],
+                    )
+                    try:
+                        return self._navigate(context.new_page(), url)
+                    finally:
+                        context.close()
+
+                browser = pw.chromium.launch(headless=headless, args=args, proxy=proxy_cfg)
                 try:
                     ctx = browser.new_context(
                         user_agent=UA,
                         locale="sr-RS",
                         viewport={"width": 1440, "height": 900},
                     )
-                    page = ctx.new_page()
-                    page.goto(url, wait_until="commit", timeout=45_000)
-                    for state in ("domcontentloaded", "networkidle"):
-                        try:
-                            page.wait_for_load_state(state, timeout=15_000 if state == "domcontentloaded" else 8_000)
-                        except Exception:  # noqa: BLE001
-                            pass
-                    page.wait_for_timeout(1500)
-                    return page.content()
+                    return self._navigate(ctx.new_page(), url)
                 finally:
                     browser.close()
         except Exception as exc:  # noqa: BLE001

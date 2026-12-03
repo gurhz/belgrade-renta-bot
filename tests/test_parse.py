@@ -68,6 +68,18 @@ def test_kp_parses_ad_card():
     assert listing.title.endswith("KupujemProdajem") is False
 
 
+def test_nekretnine_price_from_price_block():
+    html = (
+        '<html><body><h1>Četvorosobni stan</h1>'
+        '<div class="Price_price__x Overview_price__y">€ 3.600/mesec</div>'
+        "</body></html>"
+    )
+    url = "https://www.nekretnine.rs/oglasi/1441549/"
+    listing = parsers.parse(html, url, "nekretnine")
+
+    assert listing.price_eur == 3600.0
+
+
 def test_extract_links_respects_must_contain():
     html = (
         '<html><body>'

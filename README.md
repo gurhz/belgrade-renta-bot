@@ -233,7 +233,7 @@ python cli.py dedup-demo
 | `4zida.rs` | HTTP + fallback | generic | SSR flight-payload; ID объявления — 24 hex-символа; снятые ссылки отсекаются по `page_type=collection`. |
 | `halooglasi.com` | HTTP + fallback | `parse_halooglasi` | curl_cffi; цена, площадь, комнаты, этаж и координаты из `QuidditaEnvironment`. |
 | `kupujemprodajem.com` | Браузер (Playwright) | `parse_kp` | API подписан `x-kp-signature`, обычный HTTP даёт 401. Белград фильтруется по слагу ссылки. |
-| `nekretnine.rs` | Браузер, по прокси | generic | DataDome: напрямую 403. Включается сам, когда задан `NEKRETNINE_PROXY`. |
+| `nekretnine.rs` | Chrome (окно за экраном) | `parse_nekretnine` | DataDome режет headless и curl; проходит реальный Chrome с постоянным профилем `data/chrome-nekretnine`, окно уводится за экран. |
 
 `fetch.py` пробует по порядку: `curl_cffi` (если установлен, с `impersonate="chrome"`), иначе `httpx`; при неудаче или при `--browser` — Playwright Chromium. Сейчас браузер по умолчанию включён только для `nekretnine` (он выключен флагом `enabled`), остальные идут через HTTP с автоматическим fallback. `PROXY_URL` подставляется во все три режима. Между карточками `cycle` делает паузу 0.6–1.8 с, чтобы не долбить площадку.
 
@@ -255,7 +255,7 @@ python cli.py dedup-demo
 | `MOCK_LLM` | Нет | `1` — аварийный выключатель: `--llm` не ходит в DeepSeek, поля остаются пустыми. `0` — работать по-настоящему. |
 | `PROXY_URL` | Нет | HTTP/HTTPS-прокси для загрузки страниц. Пусто — напрямую. |
 | `AUTO_CYCLE_MINUTES` | Нет | Интервал автозапуска цикла в минутах, по умолчанию 30. |
-| `NEKRETNINE_PROXY` | Нет | Отдельный прокси для nekretnine `http://user:pass@host:port`. Задан — площадка включается автоматически. |
+| `NEKRETNINE_PROXY` | Нет | Необязательный прокси только для nekretnine `http://user:pass@host:port`. Нужен на VPS без рабочего стола; локально сайт идёт через Chrome с окном. |
 | `DATA_DIR` | Нет | Каталог данных, по умолчанию `data/`. |
 
 ### Фильтры

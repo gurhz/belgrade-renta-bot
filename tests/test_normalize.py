@@ -63,7 +63,11 @@ def test_norm_strips_diacritics():
     assert nz.norm("Đorđa Stanojevića") == "djordja stanojevica"
 
 
-def test_daily_rental_detected():
+def test_price_prefix_currency():
+    """nekretnine пишет «€ 3.600/mesec» — валюта перед числом."""
+    assert nz.find_price("€ 3.600/mesec")[0] == 3600.0
+    assert nz.find_price("€ 1.250")[0] == 1250.0
+    assert nz.find_price("400 €")[0] == 400.0
     assert nz.is_daily_rental("Stan na dan, Aviv Park, 40 EUR")
     assert nz.is_daily_rental("Izdavanje dnevno / po danu")
     assert nz.is_daily_rental("Daily rent, city center")
