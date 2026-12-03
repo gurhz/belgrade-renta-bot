@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import random
+import sys
 import time
 from dataclasses import dataclass
 
@@ -30,13 +31,43 @@ def llm_enabled(store: Store) -> bool:
     return store.get_flag("llm", "on") == "on"
 
 
-def cycle_running(max_age_minutes: int = LOCK_TTL_MINUTES) -> bool:
-    """Идёт ли цикл прямо сейчас. Свежий замок = идёт, старый = процесс умер."""
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return True
     try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def cycle_running(max_age_minutes: int = LOCK_TTL_MINUTES) -> bool:
+    """Идёт ли цикл. Замок от убитого процесса не должен блокировать следующие."""
+    try:
+        raw = LOCK_FILE.read_text(encoding="utf-8", errors="replace")
         age = time.time() - LOCK_FILE.stat().st_mtime
     except FileNotFoundError:
         return False
-    return age < max_age_minutes * 60
+
+    if age >= max_age_minutes * 60:
+        return False
+
+    pid = 0
+    for part in raw.split():
+        if part.startswith("pid="):
+            try:
+                pid = int(part[4:])
+            except ValueError:
+                pid = 0
+    return _pid_alive(pid) if pid else True
 
 
 def acquire_lock() -> bool:
@@ -342,24 +373,41 @@ def _run_cycle(
 
         links: list[str] = []
         site_limit = min(limit_per_site, spec.max_items) if spec.max_items else limit_per_site
+        # запас на уже виденное: на странице выдачи до 96 карточек
+        candidate_limit = min(96, max(30, site_limit * 10))
+        feeds: list[list[str]] = []
         for search_url in spec.search_urls:
             try:
                 search_html = fetcher.get(
                     search_url, force_browser=use_browser or spec.browser,
                     proxy=spec.proxy, headless=spec.headless, profile=spec.profile,
                 )
+                # берём с запасом: часть ссылок уже видела, нужны следующие
                 found = parsers.extract_links(
                     search_html, spec.base, spec.link_re,
-                    limit=site_limit, must_contain=spec.link_contains,
+                    limit=candidate_limit, must_contain=spec.link_contains,
                 )
-                links.extend(found)
+                feeds.append(found)
                 log.info("%s: %s ссылок с %s", name, len(found), search_url)
             except Exception as exc:  # noqa: BLE001
                 log.error("%s: выдача не получена (%s): %s", name, search_url, exc)
                 stats.errors += 1
 
-        # одна и та же карточка может прийти из двух выдач
-        links = list(dict.fromkeys(links))
+        # чередуем выдачи (дешёвые/свежие), затем отбрасываем уже виденное
+        interleaved: list[str] = []
+        for index in range(max((len(feed) for feed in feeds), default=0)):
+            for feed in feeds:
+                if index < len(feed):
+                    interleaved.append(feed[index])
+
+        interleaved = list(dict.fromkeys(interleaved))
+        links = [
+            url for url in interleaved
+            if not store.was_seen(f"{name}:{parsers._source_id(url)}", hours=24)
+        ][:site_limit]
+
+        log.info("%s: %s новых ссылок из %s кандидатов (лимит %s)",
+                 name, len(links), len(interleaved), site_limit)
         if not links:
             continue
 
