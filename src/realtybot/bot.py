@@ -26,13 +26,14 @@ API = "https://api.telegram.org/bot{token}/{method}"
 
 
 class Bot:
-    def __init__(self, store: Store):
+    def __init__(self, store: Store, schedule: bool = True):
         self.store = store
         self.token = settings.telegram_token
         self.admin = settings.telegram_admin or int(store.get_flag("admin_id", "0") or 0)
         self.offset = 0
         self.poster = ChannelPoster()
         self.journal = PostedJournal(DATA_DIR / "posted.jsonl")
+        self.schedule = schedule
 
     def _call(self, method: str, **params):
         url = API.format(token=self.token, method=method)
@@ -86,7 +87,7 @@ class Bot:
             "Новые подходящие объявления бот сам публикует в канал."
         )
 
-    def _run_cycle_job(self, limit: int, chat_id: int) -> None:
+    def _run_cycle_job(self, limit: int, chat_id: int, quiet: bool = False) -> None:
         """Цикл запускаем отдельным процессом: sqlite-соединение не потокобезопасно."""
         command = [sys.executable, str(ROOT / "cli.py"), "cycle", "--limit", str(limit)]
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
@@ -101,18 +102,36 @@ class Bot:
 
         stats = self._extract_stats(proc.stdout)
         if stats:
+            posted = stats.get("posted", 0)
+            errors = stats.get("errors", 0)
+            if quiet and not posted and not errors:
+                return
             self.send(
                 "Парсинг готов.\n"
                 f"Новых: {stats.get('new_properties', 0)} · "
-                f"опубликовано: {stats.get('posted', 0)} · "
+                f"опубликовано: {posted} · "
                 f"дублей: {stats.get('merged_into_existing', 0)} · "
-                f"ошибок: {stats.get('errors', 0)}",
+                f"ошибок: {errors}",
                 chat_id,
             )
             return
 
         tail = (proc.stdout or proc.stderr or "").strip()[-600:]
         self.send(f"Парсинг завершился без статистики:\n<pre>{html.escape(tail)}</pre>", chat_id)
+
+    def _scheduler_loop(self) -> None:
+        interval = max(60.0, settings.auto_cycle_minutes * 60)
+        log.info("планировщик: цикл каждые %.0f мин", interval / 60)
+        while True:
+            time.sleep(interval)
+            if self.store.get_flag("parsing", "on") == "off":
+                log.info("планировщик: парсинг выключен через /stop")
+                continue
+            if cycle_running():
+                log.info("планировщик: предыдущий цикл ещё идёт")
+                continue
+            log.info("планировщик: внеплановый цикл")
+            self._run_cycle_job(settings.max_listings_per_site, self.admin, quiet=True)
 
     @staticmethod
     def _extract_stats(output: str) -> dict | None:
@@ -171,6 +190,7 @@ class Bot:
             )
             self.send(
                 f"Парсинг: {state}\nПостинг в канал: {posting}\n"
+                f"Автоцикл: каждые {settings.auto_cycle_minutes:g} мин\n"
                 f"Цикл: {'идёт' if cycle_running() else 'нет'}\n"
                 f"Канал: {settings.telegram_channel or 'не задан'}\n"
                 f"Цена: {price_label}\n"
@@ -283,6 +303,8 @@ class Bot:
             log.warning("канал недоступен: %s", exc)
             self.send(f"⚠️ Канал недоступен: {exc}")
         log.info("бот запущен")
+        if self.schedule:
+            threading.Thread(target=self._scheduler_loop, daemon=True).start()
         while True:
             try:
                 data = self._call("getUpdates", offset=self.offset, timeout=poll_timeout)

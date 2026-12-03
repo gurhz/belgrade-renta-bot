@@ -142,10 +142,10 @@ def cmd_dedup_demo(_args) -> None:
     print("спорных:", len(borderline))
 
 
-def cmd_serve(_args) -> None:
+def cmd_serve(args) -> None:
     from realtybot.bot import Bot
 
-    Bot(Store(connect())).run_forever()
+    Bot(Store(connect()), schedule=not getattr(args, "no_scheduler", False)).run_forever()
 
 
 def main() -> None:
@@ -182,7 +182,10 @@ def main() -> None:
     sub.add_parser("budget").set_defaults(func=cmd_budget)
     sub.add_parser("llm-check").set_defaults(func=cmd_llm_check)
     sub.add_parser("dedup-demo").set_defaults(func=cmd_dedup_demo)
-    sub.add_parser("serve").set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("serve", help="Telegram-бот и планировщик")
+    p.add_argument("--no-scheduler", action="store_true", help="без автозапуска цикла")
+    p.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()
     setup_logging(args.verbose)

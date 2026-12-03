@@ -131,7 +131,7 @@ python -m pytest -q
 Ожидается:
 
 - `БД готова: /opt/realtybot/data/realty.sqlite3`
-- `98 passed` — тесты офлайн, без сети и LLM.
+- `100 passed` — тесты офлайн, без сети и LLM.
 
 ### 2.2. Локальный парсинг
 
@@ -338,6 +338,8 @@ WantedBy=timers.target
 ```
 
 `RandomizedDelaySec=180` размазывает старт на 3 минуты, чтобы не бить по площадкам в одну и ту же секунду.
+
+`serve` уже содержит встроенный планировщик (каждые 30 минут, `AUTO_CYCLE_MINUTES`). Если бот работает постоянно, отдельный таймер не нужен: два цикла не пересекутся из-за `data/cycle.lock`, но второй будет просто простаивать. Оставьте что-то одно — либо `serve` с планировщиком, либо таймер с `serve --no-scheduler`.
 
 ### 3.4. Запуск
 
@@ -752,7 +754,7 @@ sudo systemctl start realtybot-cycle.timer
 - [ ] `timedatectl` — `Europe/Belgrade`.
 - [ ] `.env` существует, права `600`, `TELEGRAM_ADMIN_ID` не `0`.
 - [ ] `python cli.py init` создаёт `/opt/realtybot/data/realty.sqlite3`.
-- [ ] `python -m pytest -q` — `98 passed`.
+- [ ] `python -m pytest -q` — `100 passed`.
 - [ ] `parse` на `fixtures/oglasi_4014974.html` даёт цену 400, площадь 45, комнаты 2, Чукарицу.
 - [ ] `dedup-demo` — лучший дубль `4zida`, оценка около 0.974, спорных 0.
 - [ ] `cycle --sources oglasi --limit 5` — `errors: 0`, есть `fetched`/`parsed`.

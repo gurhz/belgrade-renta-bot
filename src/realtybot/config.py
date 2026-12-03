@@ -55,6 +55,7 @@ class Settings:
     telegram_channel: str = os.getenv("TELEGRAM_CHANNEL_ID", "")
     mock_llm: bool = os.getenv("MOCK_LLM", "0") == "1"
     interval_minutes: int = 30
+    auto_cycle_minutes: float = float(os.getenv("AUTO_CYCLE_MINUTES", "30"))
     max_listings_per_site: int = 30
 
 

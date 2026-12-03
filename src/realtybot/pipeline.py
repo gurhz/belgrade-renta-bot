@@ -339,7 +339,10 @@ def _run_cycle(
         for search_url in spec.search_urls:
             try:
                 search_html = fetcher.get(search_url, force_browser=use_browser or spec.browser)
-                found = parsers.extract_links(search_html, spec.base, spec.link_re, limit=limit_per_site)
+                found = parsers.extract_links(
+                    search_html, spec.base, spec.link_re,
+                    limit=limit_per_site, must_contain=spec.link_contains,
+                )
                 links.extend(found)
                 log.info("%s: %s ссылок с %s", name, len(found), search_url)
             except Exception as exc:  # noqa: BLE001

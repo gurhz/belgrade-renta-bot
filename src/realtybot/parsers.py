@@ -14,7 +14,7 @@ import base64
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
@@ -143,6 +143,7 @@ class SiteSpec:
     link_re: re.Pattern[str]
     browser: bool
     enabled: bool = True
+    link_contains: str = ""
 
 
 SITES: dict[str, SiteSpec] = {
@@ -185,6 +186,15 @@ SITES: dict[str, SiteSpec] = {
         link_re=re.compile(r"^/oglasi/\d+/?$"),
         browser=True,
         enabled=False,  # DataDome: 403 на всё, включать только с резидентным прокси
+    ),
+    "kupujemprodajem": SiteSpec(
+        name="kupujemprodajem",
+        base="https://www.kupujemprodajem.com",
+        # общая категория аренды; Белград фильтруем по слагу ссылки
+        search_urls=["https://www.kupujemprodajem.com/nekretnine-izdavanje/kategorija/2850"],
+        link_re=re.compile(r"^/nekretnine-izdavanje/.+/oglas/\d+$"),
+        browser=True,  # API требует подпись x-kp-signature, без браузера не выходит
+        link_contains="beograd",
     ),
 }
 
@@ -539,6 +549,44 @@ def parse_halooglasi(html: str, url: str) -> Listing:
     return listing
 
 
+def _kp_published(text: str) -> str | None:
+    """KP показывает свежесть словами: «danas», «juče», «pre N dana»."""
+    low = text[:3000].lower()
+    today = datetime.now(timezone.utc).date()
+    if re.search(r"\bdanas\b", low):
+        return today.isoformat()
+    if re.search(r"\bju[cč]e\b", low):
+        return (today - timedelta(days=1)).isoformat()
+    match = re.search(r"pre\s+(\d+)\s+dan", low)
+    if match:
+        return (today - timedelta(days=int(match.group(1)))).isoformat()
+    return None
+
+
+def parse_kp(html: str, url: str) -> Listing:
+    listing = parse_generic(html, url, "kupujemprodajem")
+    text = visible_text(soup_of(html))
+
+    rooms = re.search(r"Broj soba\s*(\d+)", text)
+    if rooms:
+        listing.rooms = float(rooms.group(1))
+
+    published = _kp_published(text)
+    if published:
+        listing.published_at = published
+
+    start = text.find("Osnovne informacije")
+    if start == -1:
+        start = text.find("ID Oglasa")
+    if start > 0:
+        listing.description = text[start:start + 2500]
+        if listing.parking is None:
+            listing.parking = nz.find_parking(listing.description)
+
+    listing.title = re.sub(r"\s*-\s*KupujemProdajem\s*$", "", listing.title).strip()
+    return listing
+
+
 def parse_4zida(html: str, url: str) -> Listing:
     listing = parse_generic(html, url, "4zida")
 
@@ -576,6 +624,7 @@ PARSERS = {
     "cityexpert": parse_cityexpert,
     "halooglasi": parse_halooglasi,
     "4zida": parse_4zida,
+    "kupujemprodajem": parse_kp,
 }
 
 
@@ -589,16 +638,25 @@ def parse(html: str, url: str, source: str) -> Listing:
 
 # --- выдача -------------------------------------------------------------
 
-def extract_links(html: str, base: str, link_re: re.Pattern[str], limit: int = 40) -> list[str]:
+def extract_links(
+    html: str,
+    base: str,
+    link_re: re.Pattern[str],
+    limit: int = 40,
+    must_contain: str = "",
+) -> list[str]:
     soup = soup_of(html)
     out: list[str] = []
     seen: set[str] = set()
+    needle = must_contain.lower()
     for a in soup.find_all("a", href=True):
         href = a["href"].split("?")[0]
         if not href.startswith("/"):
             href = urljoin(base, href)
             href = urlparse(href).path
         if not link_re.match(href):
+            continue
+        if needle and needle not in href.lower():
             continue
         full = base + href
         if full in seen:

@@ -49,6 +49,41 @@ def test_source_id_from_url():
     assert parsers._source_id("https://www.4zida.rs/izdavanje-stanova/a/b/6b022a6ec0ffd563ed09617f") == "6b022a6ec0ffd563ed09617f"
 
 
+def test_kp_parses_ad_card():
+    html = (
+        "<html><head><title>Petosoban stan - Dimitrija Tucovića, Zvezdara, Beograd - KupujemProdajem</title></head>"
+        "<body><h1>Dimitrija Tucovića, Zvezdara, Beograd</h1>"
+        "<p>1.400 € 2 0 danas Direktno od vlasnika ID Oglasa: #197831158</p>"
+        "<p>Osnovne informacije Broj soba 5+ Površina 140 m² Sprat 6. sprat "
+        "Nameštenost Namešteno Dodatne informacije Parking</p></body></html>"
+    )
+    url = "https://www.kupujemprodajem.com/nekretnine-izdavanje/stanovi/x-beograd/oglas/197831158"
+    listing = parsers.parse(html, url, "kupujemprodajem")
+
+    assert listing.price_eur == 1400.0
+    assert listing.area_m2 == 140.0
+    assert listing.rooms == 5.0
+    assert listing.opstina == "Звездара"
+    assert listing.published_at is not None
+    assert listing.title.endswith("KupujemProdajem") is False
+
+
+def test_extract_links_respects_must_contain():
+    html = (
+        '<html><body>'
+        '<a href="/nekretnine-izdavanje/stanovi/x-beograd/oglas/1">a</a>'
+        '<a href="/nekretnine-izdavanje/stanovi/x-novi-sad/oglas/2">b</a>'
+        "</body></html>"
+    )
+    links = parsers.extract_links(
+        html, "https://www.kupujemprodajem.com",
+        parsers.SITES["kupujemprodajem"].link_re,
+        limit=10, must_contain="beograd",
+    )
+
+    assert links == ["https://www.kupujemprodajem.com/nekretnine-izdavanje/stanovi/x-beograd/oglas/1"]
+
+
 def test_4zida_extracts_date_and_parking():
     html = (
         '<html><body><h1>Dvosoban stan</h1>'

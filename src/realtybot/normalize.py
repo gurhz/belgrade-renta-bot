@@ -218,10 +218,13 @@ def find_opstina(text: str) -> str | None:
 
 
 def find_street(text: str) -> str | None:
-    """Улица из заголовка вида 'Preševska, Zvezdara' или 'Valtroviceva Ledine'."""
+    """Улица из заголовка вида 'Preševska, Zvezdara' или 'Dimitrija Tucovića, Beograd'."""
     if not text:
         return None
-    m = re.search(r"([A-ZČĆŠŽĐ][a-zčćšžđ]+(?:\s+[a-zčćšžđ]+)?)\s*[,–-]\s*[A-ZČĆŠŽĐ]", text)
+    m = re.search(
+        r"([A-ZČĆŠŽĐ][a-zčćšžđ]+(?:\s+[A-ZČĆŠŽĐ][a-zčćšžđ]+)?)\s*[,–-]\s*[A-ZČĆŠŽĐ]",
+        text,
+    )
     if m:
         return m.group(1).strip()
     return None
