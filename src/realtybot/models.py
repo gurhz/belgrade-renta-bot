@@ -25,6 +25,9 @@ class Listing:
     lon: float | None = None
     geo_precision: str = "none"         # exact | street | district | none
 
+    phone: str | None = None
+    parking: bool | None = None
+
     description: str = ""
     photos: list[str] = field(default_factory=list)
     photo_hashes: list[int] = field(default_factory=list)

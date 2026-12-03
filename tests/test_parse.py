@@ -27,6 +27,11 @@ def test_oglasi_has_exact_coordinates(oglasi_html):
     assert listing.geo_precision == "exact"
 
 
+def test_oglasi_decodes_phone(oglasi_html):
+    listing = parsers.parse(oglasi_html, URL, "oglasi")
+    assert listing.phone == "0645742512"
+
+
 def test_oglasi_deposit_flag(oglasi_html):
     listing = parsers.parse(oglasi_html, URL, "oglasi")
     assert listing.raw.get("deposit_required") is True
@@ -42,6 +47,19 @@ def test_js_shell_gives_no_data(cityexpert_html):
 def test_source_id_from_url():
     assert parsers._source_id("https://www.oglasi.rs/oglas/03-4014974/x") == "4014974"
     assert parsers._source_id("https://www.4zida.rs/izdavanje-stanova/a/b/6b022a6ec0ffd563ed09617f") == "6b022a6ec0ffd563ed09617f"
+
+
+def test_4zida_extracts_date_and_parking():
+    html = (
+        '<html><body><h1>Dvosoban stan</h1>'
+        '<script>var x = {"createdAt":"2026-11-30T20:18:19.000Z","parkingSpace":1,"garage":0};</script>'
+        "</body></html>"
+    )
+    url = "https://www.4zida.rs/izdavanje-stanova/x/dvosoban-stan/6b022a6ec0ffd563ed09617f"
+    listing = parsers.parse(html, url, "4zida")
+
+    assert listing.published_at.startswith("2026-11-30")
+    assert listing.parking is True
 
 
 def test_halooglasi_takes_price_from_jsonld(halo_rendered_html):

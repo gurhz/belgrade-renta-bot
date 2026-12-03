@@ -299,8 +299,10 @@ _DAILY_RES = [
     re.compile(r"\bper day\b"),
     re.compile(r"\bdaily rent\b"),
     re.compile(r"\bdnevno izdavanje\b"),
-    re.compile(r"\b(?:stan|apartman|soba|smestaj|smještaj)\s+na\s+dan\b"),
-    re.compile(r"\bizdavanje\s+na\s+dan\b"),
+    # «stan na dan» без цифры рядом — это SEO-ссылка в футере, а не объявление
+    re.compile(r"\b(?:stan|apartman|soba|smestaj|smještaj)\s+na\s+dan\b[^.]{0,60}\d"),
+    re.compile(r"\d+\s*(?:eur|€|rsd|din)[^.]{0,30}\bna\s+dan\b"),
+    re.compile(r"\bizdavanje\s+na\s+dan\b[^.]{0,40}\d"),
     re.compile(r"\b(?:eur|rsd|din)\s*(?:/|po|na)\s*dan\b"),
     re.compile(r"\bcena\s*(?:je\s*)?(?:po|na)\s*dan\b"),
 ]
@@ -309,9 +311,21 @@ _DAILY_RES = [
 def is_daily_rental(text: str) -> bool:
     """Посуточная аренда. В отчёте по месячной она мусор: 40 € за ночь — не 40 €/мес.
 
-    Важно не поймать «dnevni boravak» (гостиная) и «useljivo na dan potpisivanja».
+    Важно не поймать «dnevni boravak» (гостиная), «useljivo na dan potpisivanja»
+    и SEO-ссылки вида «stan na dan na zlatiboru» в футере.
     """
     if not text:
         return False
     n = norm(text)
     return any(pattern.search(n) for pattern in _DAILY_RES)
+
+
+def find_parking(text: str) -> bool | None:
+    if not text:
+        return None
+    n = norm(text)
+    if re.search(r"\bbez park(ing)?a\b", n):
+        return False
+    if re.search(r"\b(parking|garaza|garazno mesto|parking mesto|parking prostor)\b", n):
+        return True
+    return None

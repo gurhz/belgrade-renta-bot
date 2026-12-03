@@ -74,6 +74,20 @@ def test_daily_rental_detected():
     assert not nz.is_daily_rental("Tri spavaće sobe, dnevnog boravka i kuhinje")
 
 
+def test_footer_seo_link_is_not_daily_rental():
+    """4zida в футере держит ссылки «stan na dan na zlatiboru» — это не объявление."""
+    footer = "izdavanje stanova u pancevu izdavanje stanova u vranju stan na dan na zlatiboru popularne pretrage"
+    assert not nz.is_daily_rental(footer)
+    assert nz.is_daily_rental("Stan na dan na Zlatiboru, 40 EUR")
+
+
+def test_find_parking():
+    assert nz.find_parking("Stan sa parking mestom u garaži") is True
+    assert nz.find_parking("Parking u dvorištu") is True
+    assert nz.find_parking("Bez parkinga") is False
+    assert nz.find_parking("Svetlo, tiho, blizu prevоza") is None
+
+
 def test_pets_negative_cases():
     assert nz.allows_pets("Dozvoljeni ljubimci: Ne") is False
     assert nz.allows_pets("Ljubimci nisu moguci") is False

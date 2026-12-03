@@ -85,6 +85,15 @@ def test_filter_still_saves_listing(tmp_path):
     assert store.conn.execute("SELECT COUNT(*) c FROM properties").fetchone()["c"] == 0
 
 
+def test_price_range_filter():
+    filters = Filters(price_min=300, price_max=1200)
+
+    assert filters.matches(500, 40, 2, None) is True
+    assert filters.matches(200, 40, 2, None) is False
+    assert filters.matches(1500, 40, 2, None) is False
+    assert filters.matches(None, 40, 2, None) is True
+
+
 class FakeGeocoder:
     def __init__(self):
         self.calls = 0

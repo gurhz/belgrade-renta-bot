@@ -25,6 +25,7 @@ LLM_PRICE_OUT_CNY_PER_M = 8.6
 
 @dataclass
 class Filters:
+    price_min: float = 0.0
     price_max: float = 500.0
     rooms: list[float] = field(default_factory=list)
     area_min: float = 0.0
@@ -32,6 +33,8 @@ class Filters:
 
     def matches(self, price: float | None, area: float | None, rooms: float | None, opstina: str | None) -> bool:
         if price and price > self.price_max:
+            return False
+        if price and price < self.price_min:
             return False
         if area and area < self.area_min:
             return False

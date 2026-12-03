@@ -111,7 +111,7 @@ python cli.py budget
 python cli.py llm-check                              # один платный вызов, ~0.002 CNY
 python cli.py dedup-demo                             # синтетическая проверка дедупа
 python cli.py serve                                  # бот, нужен токен
-python -m pytest -q                                  # 83 теста, офлайн
+python -m pytest -q                                  # 98 тестов, офлайн
 ```
 
 Перевод включён по умолчанию; `--no-llm` отключает его на прогон. `MOCK_LLM=1` в `.env` — аварийный выключатель: LLM не вызывается даже с включённым переводом.

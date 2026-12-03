@@ -15,6 +15,16 @@ def _esc(value) -> str:
     return _html.escape(str(value), quote=False)
 
 
+def _date(value) -> str:
+    if not value:
+        return "—"
+    text = str(value)[:10]
+    parts = text.split("-")
+    if len(parts) == 3 and all(part.isdigit() for part in parts):
+        return f"{parts[2]}.{parts[1]}.{parts[0]}"
+    return _esc(str(value)[:20])
+
+
 def _money(value: float | None) -> str:
     if value is None:
         return "не указано"
@@ -65,6 +75,12 @@ def format_card(fields: dict, sources: list[dict], max_description: int = 420) -
     if fields.get("floor") is not None:
         details.append(f"{fields['floor']} эт.")
     lines.append("📐 " + " · ".join(details))
+
+    parking = fields.get("parking")
+    parking_label = "—" if parking is None else ("да" if parking else "нет")
+    lines.append(f"📅 Опубликовано: {_date(fields.get('published_at'))}")
+    lines.append(f"🅿️ Парковка: {parking_label}")
+    lines.append(f"📞 Телефон: {_esc(fields.get('phone') or '—')}")
 
     lines.append(f"🧾 Коммуналка: {_money(fields.get('infostan_eur'))}")
 

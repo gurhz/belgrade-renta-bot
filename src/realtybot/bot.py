@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -58,6 +59,11 @@ class Bot:
     def _allowed(self, user_id: int) -> bool:
         return not self.admin or user_id == self.admin
 
+    def _price_label(self, filters) -> str:
+        if filters.price_min:
+            return f"Цена: {filters.price_min:.0f}–{filters.price_max:.0f} €."
+        return f"Цена до {filters.price_max:.0f} €."
+
     def _help_text(self) -> str:
         return (
             "🤖 <b>BelgradRentaBot</b>\n\n"
@@ -68,7 +74,8 @@ class Bot:
             "/stop — пауза парсинга\n"
             "/start — возобновить\n\n"
             "<b>Фильтры</b>\n"
-            "/set_price 450 — цена до, €\n"
+            "/set_price 1200 — цена до, €\n"
+            "/set_price 300 1200 — цена от и до\n"
             "/set_district Врачар,Звездара — районы\n"
             "/set_rooms 1,2 — комнаты, /set_rooms 0 — сброс\n"
             "/set_area 30 — площадь от, м²\n\n"
@@ -158,11 +165,15 @@ class Bot:
             posting = self.store.get_flag("posting", "on")
             spent = self.store.total_spend()
             rooms = ", ".join(str(r) for r in filters.rooms) or "любые"
+            price_label = (
+                f"{filters.price_min:.0f}–{filters.price_max:.0f} €"
+                if filters.price_min else f"до {filters.price_max:.0f} €"
+            )
             self.send(
                 f"Парсинг: {state}\nПостинг в канал: {posting}\n"
                 f"Цикл: {'идёт' if cycle_running() else 'нет'}\n"
                 f"Канал: {settings.telegram_channel or 'не задан'}\n"
-                f"Цена до: {filters.price_max:.0f} €\n"
+                f"Цена: {price_label}\n"
                 f"Районы: {', '.join(filters.districts) or 'все'}\n"
                 f"Комнаты: {rooms}\nПлощадь от: {filters.area_min:.0f} м²\n"
                 f"Расход LLM: {spent:.4f} CNY",
@@ -215,14 +226,17 @@ class Bot:
                 self.send("Формат: /set_area 30", chat_id)
         elif command == "/set_price":
             try:
-                value = float(argument.replace(",", "."))
-                if not math.isfinite(value) or value <= 0:
+                values = [float(part.replace(",", ".")) for part in re.split(r"[\s,\-–]+", argument.strip()) if part]
+                if not values or any(not math.isfinite(v) or v <= 0 for v in values):
                     raise ValueError
-                filters.price_max = value
+                if len(values) == 1:
+                    filters.price_max = values[0]
+                else:
+                    filters.price_min, filters.price_max = sorted(values[:2])
                 self.store.set_filters(filters)
-                self.send(f"Цена до {filters.price_max:.0f} €.", chat_id)
+                self.send(self._price_label(filters), chat_id)
             except ValueError:
-                self.send("Формат: /set_price 450 (положительное число)", chat_id)
+                self.send("Формат: /set_price 1200 или /set_price 300 1200", chat_id)
         elif command == "/set_district":
             districts = [d.strip() for d in argument.split(",") if d.strip()]
             if not districts:

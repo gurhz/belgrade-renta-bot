@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import base64
 import logging
 import re
 from dataclasses import dataclass
@@ -279,6 +280,12 @@ def parse_generic(html: str, url: str, source: str) -> Listing:
 
     street = nz.find_street(title)
     opstina = nz.find_opstina(" ".join([title, description, text[:6000]]))
+    ad_text = f"{title} {description}"
+
+    phone = None
+    tel_link = soup.find("a", href=re.compile(r"^tel:", re.I))
+    if tel_link:
+        phone = tel_link["href"][4:].strip() or None
 
     photos = _ld_photos(product) if product else []
     for url_photo in extract_photos(soup, html):
@@ -306,7 +313,9 @@ def parse_generic(html: str, url: str, source: str) -> Listing:
         min_term_months=costs["min_term_months"],
         furnished=nz.looks_furnished(search_blob),
         pets=nz.allows_pets(search_blob),
-        raw={"page_type": page_type, "daily": nz.is_daily_rental(search_blob)},
+        phone=phone,
+        parking=nz.find_parking(ad_text),
+        raw={"page_type": page_type, "daily": nz.is_daily_rental(ad_text)},
     )
 
 
@@ -355,6 +364,13 @@ def parse_oglasi(html: str, url: str) -> Listing:
         # сумма не указана — фиксируем сам факт
         listing.raw["deposit_required"] = True
 
+    mask = soup.find(attrs={"data-mask-number": True})
+    if mask:
+        try:
+            listing.phone = base64.b64decode(mask["data-mask-number"]).decode("utf-8").strip() or None
+        except Exception:  # noqa: BLE001
+            pass
+
     published = soup.find("time")
     if published and published.get("datetime"):
         listing.published_at = published["datetime"]
@@ -387,6 +403,14 @@ def parse_cityexpert(html: str, url: str) -> Listing:
     municipality = _json_string(html, "municipality")
     if municipality:
         listing.opstina = nz.find_opstina(municipality) or listing.opstina
+
+    published = _json_string(html, "firstPublished")
+    if published:
+        listing.published_at = published
+
+    parking = _json_string(html, "parking")
+    if parking:
+        listing.parking = nz.norm(parking) not in ("nema", "ne", "bez", "nije")
 
     for label, field in LABEL_PAIRS.items():
         m = re.search(rf"{label}\s*([0-9][0-9.,]*)\s*(€|EUR|RSD|din|meseci|mesec)?", text, re.I)
@@ -465,6 +489,14 @@ def parse_halooglasi(html: str, url: str) -> Listing:
         except ValueError:
             pass
 
+    published = _json_string(html, "ValidFrom")
+    if published:
+        listing.published_at = published
+
+    extra = re.search(r'"dodatno_ss"\s*:\s*\[(.*?)\]', html, re.S)
+    if extra and listing.parking is None:
+        listing.parking = nz.find_parking(extra.group(1))
+
     price = _attr_number(html, "cena_d")
     if price:
         listing.price_eur = price
@@ -507,10 +539,43 @@ def parse_halooglasi(html: str, url: str) -> Listing:
     return listing
 
 
+def parse_4zida(html: str, url: str) -> Listing:
+    listing = parse_generic(html, url, "4zida")
+
+    # тело объявления лежит в div с tailwind-классом whitespace-normal; generic
+    # цепляет навигацию, из-за чего теряются «parking», «lift» и прочие детали
+    soup = soup_of(html)
+    blocks = soup.find_all("div", class_=re.compile("whitespace-normal"))
+    if blocks:
+        body = max(blocks, key=lambda node: len(node.get_text(" ", strip=True)))
+        text = re.sub(r"\s+", " ", body.get_text(" ", strip=True)).strip()
+        if len(text) > 80:
+            listing.description = text[:4000]
+            if listing.parking is None:
+                listing.parking = nz.find_parking(text)
+
+    created = _json_string(html, "createdAt")
+    if created:
+        listing.published_at = created
+
+    parking = _attr_number(html, "parkingSpace")
+    if parking is None:
+        parking = _attr_number(html, "garage")
+    if parking is not None:
+        listing.parking = bool(parking)
+
+    phone = _json_string(html, "phone") or _json_string(html, "telefon")
+    if phone:
+        listing.phone = phone
+
+    return listing
+
+
 PARSERS = {
     "oglasi": parse_oglasi,
     "cityexpert": parse_cityexpert,
     "halooglasi": parse_halooglasi,
+    "4zida": parse_4zida,
 }
 
 

@@ -1,6 +1,6 @@
 from realtybot.notify import photo_urls
 from realtybot.pipeline import publish
-from realtybot.report import format_caption
+from realtybot.report import format_caption, format_card
 from realtybot.storage import Store, connect
 
 
@@ -39,6 +39,29 @@ def test_photo_urls_keep_avif_and_webp():
 def test_photo_urls_cap_at_ten():
     fields = {"photos": [f"https://x/{i}.jpg" for i in range(20)]}
     assert len(photo_urls(fields)) == 10
+
+
+def test_card_shows_dash_for_missing_fields():
+    card = format_card({"title": "x", "price_eur": 400}, [])
+    assert "📅 Опубликовано: —" in card
+    assert "🅿️ Парковка: —" in card
+    assert "📞 Телефон: —" in card
+
+
+def test_card_shows_phone_parking_and_date():
+    card = format_card(
+        {
+            "price_eur": 400,
+            "title": "x",
+            "phone": "0645742512",
+            "parking": False,
+            "published_at": "2026-11-22T18:13:18+01:00",
+        },
+        [],
+    )
+    assert "22.11.2026" in card
+    assert "Парковка: нет" in card
+    assert "0645742512" in card
 
 
 class FakePoster:
