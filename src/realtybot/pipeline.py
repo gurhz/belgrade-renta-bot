@@ -402,8 +402,8 @@ def _run_cycle(
             log.info("\n%s", format_card(fields, prop.get("sources", [])))
 
     if bootstrap:
-        # старый сток не публикуем никогда: он уже не «новый»
-        for prop in store.pending_properties(limit=1000):
+        # весь накопленный сток считаем известным: он уже не «новый»
+        for prop in store.all_properties(limit=5000):
             payload = json.loads(prop["payload"])
             keys = [
                 f"{s.get('source')}:{s.get('source_id')}"
@@ -411,7 +411,8 @@ def _run_cycle(
             ]
             if journal is not None and keys:
                 journal.add(keys)
-            store.mark_sent(prop["id"])
+            if not prop["sent"]:
+                store.mark_sent(prop["id"])
         store.set_flag("bootstrap_done", "1")
         log.info("первый цикл завершён: карточек в базе %s, публикация начнётся со следующего", len(new_properties))
 

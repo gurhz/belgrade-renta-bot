@@ -164,6 +164,12 @@ class Store:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def all_properties(self, limit: int = 5000) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM properties ORDER BY id LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def mark_sent(self, property_id: int) -> None:
         self.conn.execute("UPDATE properties SET sent = 1 WHERE id = ?", (property_id,))
         self.conn.commit()
