@@ -134,7 +134,7 @@ python -m pytest -q                                  # 100 тестов, офл�
 | 4. Склейка | провенанс, конфликты, приоритеты | **готово** |
 | 5. LLM | DeepSeek, JSON, бюджет 1 CNY | **готово, проверено** |
 | 6. Отчёт | карточка на русском, расстояние, ссылки | **готово** |
-| 7. Бот | long polling, /start /stop /status /set_price /set_district /set_rooms /set_area /post_on /post_off /llm_on /llm_off /run /rep /report | **готово, запущен** |
+| 7. Бот | long polling, /start /stop /status /set_price /set_district /set_rooms /set_area /post_on /post_off /llm_on /llm_off /stats_on /stats_off /run /rep /report | **готово, запущен** |
 | 8. Публикация в канал | альбом до 10 фото, подпись ≤1024, fallback загрузкой и текстом, `sent` только после успеха | **готово, проверено на живом канале** |
 | 8. Прод | VPS, cron 30 мин, прокси, мониторинг | **не начато** |
 | 9. Автоцикл | планировщик в `serve`: каждые 30 мин, с учётом `/stop` и `cycle.lock` | **готово, запущено** |

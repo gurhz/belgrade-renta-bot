@@ -87,10 +87,17 @@ class Fetcher:
                     log.warning("http %s failed: %s", url, exc)
                 time.sleep(1.5 * (attempt + 1))
 
-        text = self._browser(url, proxy, headless, profile)
-        self._cache_write(url, text)
-        return text
-
+        last_error: Exception | None = None
+        for attempt in range(2):
+            try:
+                text = self._browser(url, proxy, headless, profile)
+                self._cache_write(url, text)
+                return text
+            except FetchError as exc:
+                last_error = exc
+                log.warning("browser %s failed (attempt %s): %s", url, attempt + 1, str(exc)[:120])
+                time.sleep(2)
+        raise last_error  # type: ignore[misc]
     # --- browser ------------------------------------------------------
 
     def _navigate(self, page, url: str) -> str:

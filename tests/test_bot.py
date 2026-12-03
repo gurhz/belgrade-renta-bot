@@ -82,6 +82,24 @@ def test_help_lists_commands(tmp_path, capsys):
     assert "/llm_off" in output
 
 
+def test_stats_commands_toggle_flag(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+
+    bot.handle(update("/stats_off"))
+    assert bot.store.get_flag("stats", "on") == "off"
+    assert "не отправляется" in capsys.readouterr().out
+
+    bot.handle(update("/stats_on"))
+    assert bot.store.get_flag("stats", "on") == "on"
+    assert "будет уходить" in capsys.readouterr().out
+
+
+def test_help_lists_stats_commands(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+    bot.handle(update("/help"))
+    assert "/stats_on" in capsys.readouterr().out
+
+
 def test_llm_commands_toggle_flag(tmp_path, capsys):
     bot = make_bot(tmp_path)
 

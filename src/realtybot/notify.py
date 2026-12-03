@@ -142,6 +142,19 @@ class ChannelPoster:
             log.error("пост не отправлен: %s", exc)
             return False
 
+    def send_text(self, text: str) -> bool:
+        """Служебное сообщение в канал: отчёт о цикле."""
+        if not self.token:
+            return False
+        try:
+            chat_id = self.resolve()
+            self._call("sendMessage", chat_id=chat_id, text=text,
+                       parse_mode="HTML", disable_web_page_preview=True)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("сообщение в канал не ушло: %s", exc)
+            return False
+
     def _album_by_url(self, chat_id: str, photos: list[str], caption: str) -> None:
         if len(photos) == 1:
             self._call("sendPhoto", chat_id=chat_id, photo=photos[0],

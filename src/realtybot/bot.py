@@ -83,12 +83,13 @@ class Bot:
             "<b>Публикация</b>\n"
             "/post_on и /post_off — включить и выключить постинг в канал\n"
             "/llm_on и /llm_off — перевод и извлечение полей через LLM\n"
+            "/stats_on и /stats_off — отчёт о цикле в канал\n"
             "/report — до 5 неотправленных карточек в личку\n"
             "/rep 12 — перепостить карточку с id 12\n\n"
             "Новые подходящие объявления бот сам публикует в канал."
         )
 
-    def _run_cycle_job(self, limit: int, chat_id: int, quiet: bool = False) -> None:
+    def _run_cycle_job(self, limit: int, chat_id: int, quiet: bool = False, stats_to_channel: bool = False) -> None:
         """Цикл запускаем отдельным процессом: sqlite-соединение не потокобезопасно."""
         command = [sys.executable, str(ROOT / "cli.py"), "cycle", "--limit", str(limit)]
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
@@ -105,16 +106,18 @@ class Bot:
         if stats:
             posted = stats.get("posted", 0)
             errors = stats.get("errors", 0)
-            if quiet and not posted and not errors:
-                return
-            self.send(
-                "Парсинг готов.\n"
+            report = (
+                "Парсинг прошёл:\n"
                 f"Новых: {stats.get('new_properties', 0)} · "
                 f"опубликовано: {posted} · "
                 f"дублей: {stats.get('merged_into_existing', 0)} · "
-                f"ошибок: {errors}",
-                chat_id,
+                f"ошибок: {errors}"
             )
+            if stats_to_channel:
+                self.poster.send_text(report)
+            if quiet and not posted and not errors:
+                return
+            self.send(report, chat_id)
             return
 
         tail = (proc.stdout or proc.stderr or "").strip()[-600:]
@@ -135,7 +138,10 @@ class Bot:
                     log.info("планировщик: предыдущий цикл ещё идёт")
                     continue
                 log.info("планировщик: внеплановый цикл")
-                self._run_cycle_job(settings.max_listings_per_site, self.admin, quiet=True)
+                self._run_cycle_job(
+                    settings.max_listings_per_site, self.admin, quiet=True,
+                    stats_to_channel=store.get_flag("stats", "on") == "on",
+                )
             except Exception:  # noqa: BLE001
                 log.exception("планировщик: ошибка цикла")
 
@@ -195,9 +201,10 @@ class Bot:
                 if filters.price_min else f"до {filters.price_max:.0f} €"
             )
             llm_state = "вкл" if self.store.get_flag("llm", "on") == "on" else "выкл"
+            stats_state = "вкл" if self.store.get_flag("stats", "on") == "on" else "выкл"
             self.send(
                 f"Парсинг: {state}\nПостинг в канал: {posting}\n"
-                f"Перевод: {llm_state}\n"
+                f"Перевод: {llm_state}\nОтчёт в канал: {stats_state}\n"
                 f"Автоцикл: каждые {settings.auto_cycle_minutes:g} мин\n"
                 f"Цикл: {'идёт' if cycle_running() else 'нет'}\n"
                 f"Канал: {settings.telegram_channel or 'не задан'}\n"
@@ -219,6 +226,12 @@ class Bot:
         elif command == "/llm_off":
             self.store.set_flag("llm", "off")
             self.send("Перевод выключен: описания будут на сербском, поля из текста не извлекаются.", chat_id)
+        elif command == "/stats_on":
+            self.store.set_flag("stats", "on")
+            self.send("Отчёт о каждом цикле будет уходить в канал.", chat_id)
+        elif command == "/stats_off":
+            self.store.set_flag("stats", "off")
+            self.send("Отчёт о циклах в канал больше не отправляется.", chat_id)
         elif command in ("/run", "/parse", "/now"):
             if cycle_running():
                 self.send("Цикл уже идёт — дождись окончания.", chat_id)
@@ -232,7 +245,9 @@ class Bot:
                 chat_id,
             )
             threading.Thread(
-                target=self._run_cycle_job, args=(limit, chat_id), daemon=True
+                target=self._run_cycle_job,
+                args=(limit, chat_id, False, self.store.get_flag("stats", "on") == "on"),
+                daemon=True,
             ).start()
         elif command == "/set_rooms":
             try:
