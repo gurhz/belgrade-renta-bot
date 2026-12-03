@@ -60,6 +60,32 @@ def test_empty_and_unknown_commands_do_not_crash(tmp_path, capsys):
     assert "Неизвестная" in capsys.readouterr().out
 
 
+def test_run_message_uses_posts_limit(tmp_path, monkeypatch, capsys):
+    import realtybot.bot as bot_module
+
+    bot = make_bot(tmp_path)
+    monkeypatch.setattr(bot_module, "cycle_running", lambda: False)
+
+    started = []
+
+    class FakeThread:
+        def __init__(self, target=None, args=(), daemon=None):
+            self.target = target
+            self.args = args
+            self.daemon = daemon
+
+        def start(self):
+            started.append(self)
+
+    monkeypatch.setattr(bot_module.threading, "Thread", FakeThread)
+
+    bot.handle(update("/run 1"))
+
+    assert "до 1" in capsys.readouterr().out
+    assert started and started[0].args[1] == 1
+    assert started[0].args[0] == bot_module.settings.max_scan_per_site
+
+
 def test_run_rejects_when_cycle_is_running(tmp_path, monkeypatch, capsys):
     import realtybot.bot as bot_module
 

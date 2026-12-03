@@ -335,6 +335,7 @@ def run_cycle(
     dry_run: bool = False,
     poster=None,
     journal=None,
+    max_posts: int | None = None,
 ) -> tuple[CycleStats, list[dict]]:
     """Внешняя обёртка: не даёт двум циклам (таймер и /run) работать одновременно."""
     if not acquire_lock():
@@ -353,6 +354,7 @@ def run_cycle(
             dry_run=dry_run,
             poster=poster,
             journal=journal,
+            max_posts=max_posts,
         )
     finally:
         release_lock()
@@ -368,6 +370,7 @@ def _run_cycle(
     dry_run: bool = False,
     poster=None,
     journal=None,
+    max_posts: int | None = None,
 ) -> tuple[CycleStats, list[dict]]:
     stats = CycleStats()
     if store.get_flag("parsing", "on") == "off":
@@ -377,10 +380,13 @@ def _run_cycle(
     filters = store.get_filters()
     bootstrap = store.get_flag("bootstrap_done", "0") == "0"
     # публикация капается глобально, а не по площадкам
-    try:
-        max_posts = max(1, min(50, int(store.get_flag("max_posts", "5") or 5)))
-    except ValueError:
-        max_posts = 5
+    if max_posts is None:
+        try:
+            max_posts = max(1, min(50, int(store.get_flag("max_posts", "5") or 5)))
+        except ValueError:
+            max_posts = 5
+    else:
+        max_posts = max(1, min(50, int(max_posts)))
     try:
         queue_ttl = max(1.0, float(store.get_flag("queue_ttl_h", "72") or 72))
     except ValueError:

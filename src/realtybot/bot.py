@@ -121,8 +121,8 @@ class Bot:
             "🤖 <b>BelgradRentaBot</b>\n\n"
             "/docs — как работает бот, простыми словами\n\n"
             "<b>Парсинг</b>\n"
-            "/run — внеплановый прогон, до 10 карточек с площадки\n"
-            "/run 20 — то же, до 20\n"
+            "/run — проверить сайты и опубликовать из очереди\n"
+            "/run 1 — то же, но не больше 1 поста\n"
             "/status — состояние, фильтры, расход LLM\n"
             "/stop — пауза парсинга\n"
             "/start — возобновить\n\n"
@@ -145,9 +145,12 @@ class Bot:
             "Новые подходящие объявления бот сам публикует в канал."
         )
 
-    def _run_cycle_job(self, limit: int, chat_id: int, quiet: bool = False, stats_to_channel: bool = False) -> None:
+    def _run_cycle_job(self, scan_limit: int, posts_limit: int | None, chat_id: int,
+                       quiet: bool = False, stats_to_channel: bool = False) -> None:
         """Цикл запускаем отдельным процессом: sqlite-соединение не потокобезопасно."""
-        command = [sys.executable, str(ROOT / "cli.py"), "cycle", "--limit", str(limit)]
+        command = [sys.executable, str(ROOT / "cli.py"), "cycle", "--limit", str(scan_limit)]
+        if posts_limit:
+            command += ["--max-posts", str(posts_limit)]
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
         try:
             proc = subprocess.run(
@@ -210,7 +213,7 @@ class Bot:
                 last_run = time.time()
                 log.info("планировщик: внеплановый цикл")
                 self._run_cycle_job(
-                    settings.max_listings_per_site, self.admin, quiet=True,
+                    settings.max_scan_per_site, None, self.admin, quiet=True,
                     stats_to_channel=store.get_flag("stats", "on") == "on",
                 )
             except Exception:  # noqa: BLE001
@@ -315,17 +318,18 @@ class Bot:
             if cycle_running():
                 self.send("Цикл уже идёт — дождись окончания.", chat_id)
                 return
-            limit = 10
+            posts_limit = None
             if argument.strip().isdigit():
-                limit = max(1, min(50, int(argument)))
+                posts_limit = max(1, min(50, int(argument)))
+            label = posts_limit if posts_limit is not None else self.store.get_flag("max_posts", "5")
             self.send(
-                f"Запускаю внеплановый парсинг (до {limit} карточек с площадки). "
-                "Пришлю итог.",
+                f"Запускаю проверку. Опубликую до {label} из очереди. Пришлю итог.",
                 chat_id,
             )
             threading.Thread(
                 target=self._run_cycle_job,
-                args=(limit, chat_id, False, self.store.get_flag("stats", "on") == "on"),
+                args=(settings.max_scan_per_site, posts_limit, chat_id, False,
+                      self.store.get_flag("stats", "on") == "on"),
                 daemon=True,
             ).start()
         elif command == "/set_rooms":

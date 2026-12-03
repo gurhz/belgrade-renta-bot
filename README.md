@@ -114,7 +114,7 @@ PROXY_URL=
 /stop
 /status
 /run
-/run 20
+/run 3
 /set_price 450
 /set_price 300 1200
 /set_district Врачар,Звездара

@@ -74,6 +74,7 @@ def cmd_cycle(args) -> None:
         use_photos=args.photos,
         dry_run=args.dry_run,
         poster=poster,
+        max_posts=args.max_posts,
     )
     print(json.dumps(stats.__dict__, ensure_ascii=False, indent=2))
     if new:
@@ -169,6 +170,7 @@ def main() -> None:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--no-post", action="store_true", help="не публиковать в канал")
     p.add_argument("--no-llm", action="store_true", help="без перевода и извлечения полей")
+    p.add_argument("--max-posts", type=int, default=None, help="сколько опубликовать за этот прогон")
     p.set_defaults(func=cmd_cycle)
 
     p = sub.add_parser("post-check", help="проверить канал и права бота")
