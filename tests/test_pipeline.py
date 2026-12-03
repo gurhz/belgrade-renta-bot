@@ -3,7 +3,7 @@ import json
 
 from realtybot.config import Filters
 from realtybot.models import Listing
-from realtybot.pipeline import llm_enabled, process_listing
+from realtybot.pipeline import llm_enabled, process_listing, publish_queue
 from realtybot.storage import Store, connect
 
 
@@ -103,6 +103,67 @@ def test_price_range_filter():
     assert filters.matches(200, 40, 2, None) is False
     assert filters.matches(1500, 40, 2, None) is False
     assert filters.matches(None, 40, 2, None) is True
+
+
+class FakePoster:
+    def __init__(self, ok: bool = True):
+        self.ok = ok
+        self.calls = 0
+
+    def post(self, fields, sources) -> bool:
+        self.calls += 1
+        return self.ok
+
+
+def make_property(store, title: str, published: str = "") -> int:
+    return store.create_property(
+        {
+            "fields": {"title": title, "published_at": published},
+            "sources": [{"source": "oglasi", "source_id": title, "url": "u"}],
+        },
+        400, 1.0,
+    )
+
+
+def test_publish_queue_caps_and_orders(tmp_path):
+    store = make_store(tmp_path)
+    old = make_property(store, "old", "2026-11-01")
+    newest = make_property(store, "newest", "2026-12-01")
+    middle = make_property(store, "middle", "2026-11-15")
+
+    posted, expired, queued = publish_queue(
+        store, FakePoster(True), journal=None, limit=2, ttl_hours=0, gap_seconds=0
+    )
+
+    assert (posted, expired, queued) == (2, 0, 1)
+    assert store.property(newest)["sent"] == 1
+    assert store.property(middle)["sent"] == 1
+    assert store.property(old)["sent"] == 0
+
+
+def test_publish_queue_expires_old_cards(tmp_path):
+    store = make_store(tmp_path)
+    pid = make_property(store, "stale", "2026-11-01")
+    store.conn.execute(
+        "UPDATE properties SET created_at = created_at - 80*3600 WHERE id = ?", (pid,)
+    )
+    store.conn.commit()
+    poster = FakePoster(True)
+
+    posted, expired, queued = publish_queue(
+        store, poster, journal=None, limit=5, ttl_hours=72, gap_seconds=0
+    )
+
+    assert (posted, expired, queued) == (0, 1, 0)
+    assert poster.calls == 0
+    assert store.property(pid)["sent"] == 1
+
+
+def test_publish_queue_respects_limit_zero_pending(tmp_path):
+    store = make_store(tmp_path)
+    posted, expired, queued = publish_queue(store, FakePoster(True), None, limit=5, gap_seconds=0)
+
+    assert (posted, expired, queued) == (0, 0, 0)
 
 
 class FakeGeocoder:

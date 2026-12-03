@@ -80,6 +80,10 @@ class Bot:
             "/set_district Врачар,Звездара — районы\n"
             "/set_rooms 1,2 — комнаты, /set_rooms 0 — сброс\n"
             "/set_area 30 — площадь от, м²\n\n"
+            "<b>Ритм</b>\n"
+            "/set_interval 30 — период автозапуска, мин\n"
+            "/set_posts 5 — сколько постов в канал за цикл\n"
+            "/set_ttl 72 — сколько часов карточка ждёт в очереди\n\n"
             "<b>Публикация</b>\n"
             "/post_on и /post_off — включить и выключить постинг в канал\n"
             "/llm_on и /llm_off — перевод и извлечение полей через LLM\n"
@@ -110,6 +114,7 @@ class Bot:
                 "Парсинг прошёл:\n"
                 f"Новых: {stats.get('new_properties', 0)} · "
                 f"опубликовано: {posted} · "
+                f"в очереди: {stats.get('queued', 0)} · "
                 f"дублей: {stats.get('merged_into_existing', 0)} · "
                 f"ошибок: {errors}"
             )
@@ -124,19 +129,33 @@ class Bot:
         self.send(f"Парсинг завершился без статистики:\n<pre>{html.escape(tail)}</pre>", chat_id)
 
     def _scheduler_loop(self) -> None:
-        interval = max(10.0, settings.auto_cycle_minutes * 60)
         # SQLite-соединение нельзя использовать из чужого потока — открываем своё
         store = Store(connect())
-        log.info("планировщик: цикл каждые %.0f мин", interval / 60)
+        last_run = time.time()
+        log.info("планировщик запущен")
         while True:
-            time.sleep(interval)
+            time.sleep(30)
             try:
+                interval_min = settings.auto_cycle_minutes
+                raw = store.get_flag("interval_min", "")
+                if raw:
+                    try:
+                        interval_min = float(raw)
+                    except ValueError:
+                        pass
+                interval = max(60.0, interval_min * 60)
+                if time.time() - last_run < interval:
+                    continue
+
                 if store.get_flag("parsing", "on") == "off":
+                    last_run = time.time()
                     log.info("планировщик: парсинг выключен через /stop")
                     continue
                 if cycle_running():
                     log.info("планировщик: предыдущий цикл ещё идёт")
                     continue
+
+                last_run = time.time()
                 log.info("планировщик: внеплановый цикл")
                 self._run_cycle_job(
                     settings.max_listings_per_site, self.admin, quiet=True,
@@ -202,10 +221,15 @@ class Bot:
             )
             llm_state = "вкл" if self.store.get_flag("llm", "on") == "on" else "выкл"
             stats_state = "вкл" if self.store.get_flag("stats", "on") == "on" else "выкл"
+            interval_label = self.store.get_flag("interval_min", "") or f"{settings.auto_cycle_minutes:g}"
+            posts_label = self.store.get_flag("max_posts", "5")
+            ttl_label = self.store.get_flag("queue_ttl_h", "72")
             self.send(
                 f"Парсинг: {state}\nПостинг в канал: {posting}\n"
                 f"Перевод: {llm_state}\nОтчёт в канал: {stats_state}\n"
-                f"Автоцикл: каждые {settings.auto_cycle_minutes:g} мин\n"
+                f"Автоцикл: каждые {interval_label} мин\n"
+                f"Постов за цикл: {posts_label}\n"
+                f"Очередь: {self.store.queue_size()} (старше {ttl_label} ч не публикуется)\n"
                 f"Цикл: {'идёт' if cycle_running() else 'нет'}\n"
                 f"Канал: {settings.telegram_channel or 'не задан'}\n"
                 f"Цена: {price_label}\n"
@@ -273,6 +297,33 @@ class Bot:
                 self.send(f"Площадь от {value:.0f} м².", chat_id)
             except ValueError:
                 self.send("Формат: /set_area 30", chat_id)
+        elif command == "/set_interval":
+            try:
+                value = float(argument.replace(",", "."))
+                if not math.isfinite(value) or not (1 <= value <= 1440):
+                    raise ValueError
+                self.store.set_flag("interval_min", f"{value:g}")
+                self.send(f"Интервал: каждые {value:g} мин.", chat_id)
+            except ValueError:
+                self.send("Формат: /set_interval 30 (от 1 до 1440 минут)", chat_id)
+        elif command == "/set_posts":
+            try:
+                value = int(argument)
+                if not (1 <= value <= 50):
+                    raise ValueError
+                self.store.set_flag("max_posts", str(value))
+                self.send(f"В канал за цикл: до {value} объявлений.", chat_id)
+            except ValueError:
+                self.send("Формат: /set_posts 5 (от 1 до 50)", chat_id)
+        elif command == "/set_ttl":
+            try:
+                value = float(argument.replace(",", "."))
+                if not math.isfinite(value) or not (1 <= value <= 720):
+                    raise ValueError
+                self.store.set_flag("queue_ttl_h", f"{value:g}")
+                self.send(f"Очередь: не публиковать старше {value:g} ч.", chat_id)
+            except ValueError:
+                self.send("Формат: /set_ttl 72 (от 1 до 720 часов)", chat_id)
         elif command == "/set_price":
             try:
                 values = [float(part.replace(",", ".")) for part in re.split(r"[\s,\-–]+", argument.strip()) if part]

@@ -102,6 +102,8 @@ class CycleStats:
     skipped_known: int = 0
     posted: int = 0
     skipped_posted: int = 0
+    queued: int = 0
+    expired: int = 0
     errors: int = 0
 
 
@@ -284,6 +286,45 @@ def publish(store: Store, property_id: int | None, poster, journal=None, force: 
     return "failed"
 
 
+def publish_queue(
+    store: Store,
+    poster,
+    journal=None,
+    limit: int = 5,
+    ttl_hours: float = 72,
+    gap_seconds: float = 20,
+) -> tuple[int, int, int]:
+    """Публикует из очереди не больше limit штук. Возвращает (опубликовано, просрочено, осталось)."""
+    now = time.time()
+    pending = store.pending_properties(limit=1000)
+    fresh: list[tuple[str, dict]] = []
+    expired = 0
+
+    for prop in pending:
+        if ttl_hours and (now - prop["created_at"]) / 3600 > ttl_hours:
+            store.mark_sent(prop["id"])
+            expired += 1
+            continue
+        payload = json.loads(prop["payload"])
+        published = str(payload.get("fields", {}).get("published_at") or "")
+        fresh.append((published, prop))
+
+    # свежие сверху; пустая дата уходит в конец
+    fresh.sort(key=lambda item: item[0], reverse=True)
+
+    posted = 0
+    for _, prop in fresh:
+        if posted >= limit:
+            break
+        result = publish(store, prop["id"], poster, journal)
+        if result == "posted":
+            posted += 1
+            if posted < limit and gap_seconds:
+                time.sleep(gap_seconds)
+
+    return posted, expired, store.queue_size()
+
+
 def run_cycle(
     store: Store,
     sources: list[str] | None = None,
@@ -335,6 +376,15 @@ def _run_cycle(
 
     filters = store.get_filters()
     bootstrap = store.get_flag("bootstrap_done", "0") == "0"
+    # публикация капается глобально, а не по площадкам
+    try:
+        max_posts = max(1, min(50, int(store.get_flag("max_posts", "5") or 5)))
+    except ValueError:
+        max_posts = 5
+    try:
+        queue_ttl = max(1.0, float(store.get_flag("queue_ttl_h", "72") or 72))
+    except ValueError:
+        queue_ttl = 72.0
     # на первом прогоне переводить нечего: эти карточки не пойдут в канал
     llm = LLMClient(store) if use_llm and llm_enabled(store) and not bootstrap else None  # MOCK_LLM=1 — выключатель
     fetcher = Fetcher()
@@ -356,12 +406,6 @@ def _run_cycle(
                 if record:
                     new_properties.append(json.loads(record["payload"]))
                 stats.new_properties += 1
-                if posting:
-                    result = publish(store, pid, poster, journal)
-                    if result == "posted":
-                        stats.posted += 1
-                    elif result == "skipped":
-                        stats.skipped_posted += 1
 
     selected = sources or [name for name, spec in parsers.SITES.items() if spec.enabled]
 
@@ -442,12 +486,6 @@ def _run_cycle(
                     record = store.property(pid) if pid else None
                     if record:
                         new_properties.append(json.loads(record["payload"]))
-                    if posting:
-                        result = publish(store, pid, poster, journal)
-                        if result == "posted":
-                            stats.posted += 1
-                        elif result == "skipped":
-                            stats.skipped_posted += 1
                 elif status == "borderline":
                     stats.borderline += 1
                 elif status == "merged":
@@ -478,5 +516,15 @@ def _run_cycle(
                 store.mark_sent(prop["id"])
         store.set_flag("bootstrap_done", "1")
         log.info("первый цикл завершён: карточек в базе %s, публикация начнётся со следующего", len(new_properties))
+    elif posting:
+        posted, expired, queued = publish_queue(
+            store, poster, journal, limit=max_posts, ttl_hours=queue_ttl
+        )
+        stats.posted = posted
+        stats.expired = expired
+        stats.queued = queued
+        log.info("публикация: %s шт., просрочено %s, в очереди %s", posted, expired, queued)
+    else:
+        stats.queued = store.queue_size()
 
     return stats, new_properties

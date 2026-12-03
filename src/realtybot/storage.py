@@ -170,6 +170,10 @@ class Store:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def queue_size(self) -> int:
+        row = self.conn.execute("SELECT COUNT(*) AS c FROM properties WHERE sent = 0").fetchone()
+        return int(row["c"])
+
     def mark_sent(self, property_id: int) -> None:
         self.conn.execute("UPDATE properties SET sent = 1 WHERE id = ?", (property_id,))
         self.conn.commit()

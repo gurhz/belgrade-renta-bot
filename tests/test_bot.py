@@ -82,6 +82,23 @@ def test_help_lists_commands(tmp_path, capsys):
     assert "/llm_off" in output
 
 
+def test_rhythm_commands(tmp_path, capsys):
+    bot = make_bot(tmp_path)
+
+    bot.handle(update("/set_interval 15"))
+    assert bot.store.get_flag("interval_min") == "15"
+
+    bot.handle(update("/set_posts 3"))
+    assert bot.store.get_flag("max_posts") == "3"
+
+    bot.handle(update("/set_ttl 48"))
+    assert bot.store.get_flag("queue_ttl_h") == "48"
+
+    bot.handle(update("/set_posts 999"))
+    assert bot.store.get_flag("max_posts") == "3"
+    assert "Формат" in capsys.readouterr().out
+
+
 def test_stats_commands_toggle_flag(tmp_path, capsys):
     bot = make_bot(tmp_path)
 
